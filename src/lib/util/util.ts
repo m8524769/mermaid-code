@@ -1,5 +1,5 @@
 import { applyMigrations } from './migrations.svelte';
-import { updateCodeStore, verifyState } from './state.svelte';
+import { verifyState } from './state.svelte';
 
 export const getDomain = (url?: string): string => {
   if (!url) return '';
@@ -7,26 +7,9 @@ export const getDomain = (url?: string): string => {
   return domain;
 };
 
-export const syncDiagram = (): void => {
-  updateCodeStore({
-    updateDiagram: true
-  });
-};
-
 export const initHandler = async (): Promise<void> => {
   applyMigrations();
-  syncDiagram();
   verifyState();
-};
-
-let count = 0;
-export const errorDebug = (limit = 1000) => {
-  count += 1;
-  if (count > limit) {
-    console.log(count, limit);
-    // eslint-disable-next-line no-debugger
-    debugger;
-  }
 };
 
 export const formatJSON = (data: unknown): string => JSON.stringify(data, undefined, 2);

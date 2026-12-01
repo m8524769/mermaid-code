@@ -22,7 +22,6 @@
   let view: HTMLDivElement | undefined = $state();
   let error = $state(false);
   let panZoom = true;
-  let manualUpdate = true;
   let waitForFontAwesomeToLoad: FontAwesome['waitForFontAwesomeToLoad'] | undefined = $state();
 
   // Set up panZoom state observer to update the store when pan/zoom changes
@@ -49,7 +48,6 @@
     error = false;
     try {
       if (container) {
-        manualUpdate = true;
         // Do not render if there is no change in Code/Config/PanZoom
         if (
           code === state.code &&
@@ -127,8 +125,6 @@
           view.parentElement.scrollTop = scroll;
         }
         error = false;
-      } else if (manualUpdate) {
-        manualUpdate = false;
       }
     } catch (error_) {
       console.error('view fail', error_);
@@ -136,7 +132,7 @@
     }
     const renderTime = Date.now() - startTime;
     recordRenderTime(renderTime, () => {
-      updateCodeStore({ updateDiagram: true });
+      updateCodeStore({});
     });
   };
 

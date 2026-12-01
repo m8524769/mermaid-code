@@ -127,7 +127,7 @@
       updated = newLines.join('\n') + '\n' + code;
     }
 
-    updateCode(updated, { updateDiagram: true });
+    updateCode(updated);
     if (fileState.activeTabId) {
       fileState.updateTabCode(fileState.activeTabId, updated);
     }

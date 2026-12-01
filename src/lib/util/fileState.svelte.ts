@@ -207,7 +207,7 @@ const openFolderPath = async (path: string): Promise<void> => {
   const keepDraft = draftTab && draftTab.code.trim() !== '';
   tabs = keepDraft ? [draftTab!] : [makeDraftTab()];
   activeTabId = tabs[0].id;
-  updateCode(tabs[0].code, { updateDiagram: true });
+  updateCode(tabs[0].code);
 
   rootPath = path;
   localStorage.setItem(LAST_FOLDER_KEY, path);
@@ -451,7 +451,7 @@ export const fileState = {
         fileState.switchTab(next.id);
       } else {
         activeTabId = null;
-        updateCode('', { updateDiagram: true });
+        updateCode('');
       }
     }
     saveTabsToStorage();
@@ -472,7 +472,6 @@ export const fileState = {
       // => reset to fit). A separate updateCodeStore for pan/zoom would be
       // skipped by View's render guard, resetting the diagram on every switch.
       updateCode(tab.code, {
-        updateDiagram: true,
         resetPanZoom: true,
         pan: tab.pan,
         zoom: tab.zoom
@@ -608,7 +607,7 @@ export const fileState = {
       if (toClose.some((t) => t.id === activeTabId)) {
         activeTabId = tabs[0]?.id ?? null;
         if (activeTabId) fileState.switchTab(activeTabId);
-        else updateCode('', { updateDiagram: true });
+        else updateCode('');
       }
       await refreshTree();
     } catch {
@@ -710,7 +709,7 @@ const reconcileTabWithDisk = async (p: string): Promise<void> => {
     tab.savedCode = code;
     tab.isDirty = false;
     if (tab.id === activeTabId) {
-      updateCode(code, { updateDiagram: true });
+      updateCode(code);
     }
   }
   thumbnailCache.invalidate(p);
@@ -745,12 +744,12 @@ const handleWatchEvent = async (
             const next = tabs[0] ?? null;
             if (next) {
               activeTabId = next.id;
-              updateCode(next.code, { updateDiagram: true });
+              updateCode(next.code);
             } else {
               const draft = makeDraftTab();
               tabs = [draft];
               activeTabId = DRAFT_TAB_ID;
-              updateCode('', { updateDiagram: true });
+              updateCode('');
             }
           }
         }
@@ -776,12 +775,12 @@ const handleWatchEvent = async (
           const next = tabs[0] ?? null;
           if (next) {
             activeTabId = next.id;
-            updateCode(next.code, { updateDiagram: true });
+            updateCode(next.code);
           } else {
             const draft = makeDraftTab();
             tabs = [draft];
             activeTabId = DRAFT_TAB_ID;
-            updateCode('', { updateDiagram: true });
+            updateCode('');
           }
         }
       }

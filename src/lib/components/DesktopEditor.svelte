@@ -6,7 +6,6 @@
   import { fileState } from '#lib/util/fileState.svelte.js';
   import { saveFileAs } from '#lib/util/fileSystem.js';
   import { initEditor } from '#lib/util/monacoExtra.js';
-  import { errorDebug } from '#lib/util/util.js';
   import debounce from 'lodash-es/debounce';
   import { mode } from 'mode-watcher';
   import * as monaco from 'monaco-editor/editor';
@@ -319,7 +318,6 @@
     });
 
     initEditor(monaco);
-    errorDebug();
     editor = monaco.editor.create(divElement, editorOptions);
 
     // Monaco measures glyph width at creation time. If Fira Code finishes

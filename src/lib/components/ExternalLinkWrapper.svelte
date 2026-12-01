@@ -9,15 +9,13 @@
     domain,
     side = 'bottom',
     labelPrefix,
-    isVisible = true,
-    showPopup = true
+    isVisible = true
   }: {
     children: Snippet;
     domain: string;
     side?: ComponentProps<typeof Tooltip.Content>['side'];
     labelPrefix?: string;
     isVisible?: boolean;
-    showPopup?: boolean;
   } = $props();
 </script>
 
@@ -29,17 +27,15 @@
           {@render children()}
         </div>
       </Tooltip.Trigger>
-      {#if showPopup}
-        <Tooltip.Content {side} class="bg-secondary shadow-xl">
-          <div class="flex cursor-help items-center gap-2" title={m.ext_will_send()}>
-            <ExternalLinkIcon />
-            <span class="flex items-center gap-1">
-              {labelPrefix ?? m.ext_opens_in()}
-              <div class="text-accent">{domain}</div>
-            </span>
-          </div>
-        </Tooltip.Content>
-      {/if}
+      <Tooltip.Content {side} class="bg-secondary shadow-xl">
+        <div class="flex cursor-help items-center gap-2" title={m.ext_will_send()}>
+          <ExternalLinkIcon />
+          <span class="flex items-center gap-1">
+            {labelPrefix ?? m.ext_opens_in()}
+            <div class="text-accent">{domain}</div>
+          </span>
+        </div>
+      </Tooltip.Content>
     </Tooltip.Root>
   </Tooltip.Provider>
 {/if}

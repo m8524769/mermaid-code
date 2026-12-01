@@ -14,10 +14,7 @@
   const samples = { ...getSampleDiagrams() };
 
   const loadSampleDiagram = (example: SampleExample): void => {
-    updateCode(example.code, {
-      resetPanZoom: true,
-      updateDiagram: true
-    });
+    updateCode(example.code, { resetPanZoom: true });
     if (fileState.activeTabId) {
       fileState.updateTabCode(fileState.activeTabId, example.code);
     }

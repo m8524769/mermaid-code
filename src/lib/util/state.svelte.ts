@@ -11,15 +11,14 @@ import {
 import { parse } from './mermaid';
 import { readJSON, writeJSON } from './persist.svelte';
 import { pakoSerde, serializeState } from './serde';
-import { errorDebug, formatJSON } from './util';
+import { formatJSON } from './util';
 
 export const defaultState: State = {
   code: '',
   grid: true,
   mermaid: '{}',
   panZoom: true,
-  rough: false,
-  updateDiagram: true
+  rough: false
 };
 
 const CODE_STORE_KEY = 'codeStore';
@@ -67,7 +66,6 @@ const processState = async (state: State) => {
     JSON.parse(state.mermaid || '{}');
   } catch (error) {
     processed.error = error as Error;
-    errorDebug();
     console.error(error);
     if (error && typeof error === 'object' && 'hash' in error) {
       try {
@@ -167,14 +165,10 @@ export const urls = {
   }
 };
 
-let renderCount = 0;
-const applyPartial = (state: State, newState: Partial<State>): void => {
-  renderCount++;
-  Object.assign(state, newState, { renderCount });
-};
-
 export const updateCodeStore = (newState: Partial<State>): void => {
-  update((state) => applyPartial(state, newState));
+  update((state) => {
+    Object.assign(state, newState);
+  });
 };
 
 // Persist a viewport (pan/zoom) change without re-validating. The diagram is
@@ -194,19 +188,15 @@ export const updateViewport = (pan: State['pan'], zoom: State['zoom']): void => 
 export const updateCode = (
   code: string,
   {
-    updateDiagram = false,
     resetPanZoom = false,
     pan,
     zoom
   }: {
-    updateDiagram?: boolean;
     resetPanZoom?: boolean;
     pan?: State['pan'];
     zoom?: State['zoom'];
   } = {}
 ): void => {
-  errorDebug();
-
   update((state) => {
     if (resetPanZoom) {
       // Apply the target viewport (undefined => reset to fit) in the same
@@ -217,7 +207,6 @@ export const updateCode = (
       state.zoom = zoom;
     }
     state.code = code;
-    state.updateDiagram = updateDiagram;
   });
 };
 
@@ -268,5 +257,9 @@ export const replaceInputState = (next: State): void => {
 };
 
 export const verifyState = (): void => {
-  update((state) => applyPartial(state, state.panZoom ? {} : { panZoom: true }));
+  update((state) => {
+    if (!state.panZoom) {
+      state.panZoom = true;
+    }
+  });
 };

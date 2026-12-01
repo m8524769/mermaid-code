@@ -13,19 +13,19 @@ const verifySerde = (state: State, serde?: SerdeType): string => {
 describe('Serde tests', () => {
   it('should serialize and deserialize with default serde', () => {
     expect(verifySerde(defaultState)).toMatchInlineSnapshot(
-      `"pako:eNo1yjEKgDAMRuG7_HNOkNlTuAUba8GaEpup9O4i6Pj43sBmScEAIXtJ4O6hhKpe5U2MCUKTazWrv7pFPsC7nLcSoiXpuhTJLt8yH_pqHfU"`
+      `"pako:eNqrVkrOT0lVslJS0lFKL8pMUbIqKSpN1VHKTS3KTQRxlaprlXSUChLzovLzc2GyRfml6RlKVmmJOcWptQDXShZT"`
     );
   });
 
   it('should serialize and deserialize with base64 serde', () => {
     expect(verifySerde(defaultState, 'base64')).toMatchInlineSnapshot(
-      `"base64:eyJjb2RlIjoiIiwiZ3JpZCI6dHJ1ZSwibWVybWFpZCI6Int9IiwicGFuWm9vbSI6dHJ1ZSwicm91Z2giOmZhbHNlLCJ1cGRhdGVEaWFncmFtIjp0cnVlfQ"`
+      `"base64:eyJjb2RlIjoiIiwiZ3JpZCI6dHJ1ZSwibWVybWFpZCI6Int9IiwicGFuWm9vbSI6dHJ1ZSwicm91Z2giOmZhbHNlfQ"`
     );
   });
 
   it('should serialize and deserialize with pako serde', () => {
     expect(verifySerde(defaultState, 'pako')).toMatchInlineSnapshot(
-      `"pako:eNo1yjEKgDAMRuG7_HNOkNlTuAUba8GaEpup9O4i6Pj43sBmScEAIXtJ4O6hhKpe5U2MCUKTazWrv7pFPsC7nLcSoiXpuhTJLt8yH_pqHfU"`
+      `"pako:eNqrVkrOT0lVslJS0lFKL8pMUbIqKSpN1VHKTS3KTQRxlaprlXSUChLzovLzc2GyRfml6RlKVmmJOcWptQDXShZT"`
     );
   });
 
