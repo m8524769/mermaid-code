@@ -507,8 +507,8 @@
     <div bind:this={divElement} id="editor" class="h-full w-full"></div>
   </div>
   {#if showError && validatedState.current.error instanceof Error}
-    <div class="flex shrink-0 flex-col text-sm">
-      <div class="flex items-center gap-2 bg-slate-900 p-2 text-white">
+    <div class="flex max-h-[40%] shrink-0 flex-col text-sm">
+      <div class="flex shrink-0 items-center gap-2 bg-slate-900 p-2 text-white">
         <ExclamationCircleIcon class="size-5 shrink-0 text-destructive" aria-hidden="true" />
         <p>{m.error_syntax()}</p>
         <button
@@ -524,7 +524,10 @@
           {/if}
         </button>
       </div>
-      <output class="overflow-auto bg-muted p-2 text-xs" name="mermaid-error" for="editor">
+      <output
+        class="max-h-40 min-h-0 overflow-auto bg-muted p-2 text-xs"
+        name="mermaid-error"
+        for="editor">
         <pre
           class="break-words whitespace-pre-wrap">{validatedState.current.error?.toString()}</pre>
       </output>
