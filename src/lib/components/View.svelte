@@ -20,14 +20,21 @@
     panZoomState = new PanZoomState(),
     shouldShowGrid = true
   }: { panZoomState?: PanZoomState; shouldShowGrid?: boolean } = $props();
+  let hasRendered = false;
   let code = '';
   let config = '';
   let container: HTMLDivElement | undefined = $state();
-  let rough: boolean;
+  let rough = false;
   let view: HTMLDivElement | undefined = $state();
   let error = $state(false);
   let panZoom = true;
   let waitForFontAwesomeToLoad: FontAwesome['waitForFontAwesomeToLoad'] | undefined = $state();
+
+  // Queue state changes to avoid DOM races; superseded or unmounted renders are skipped (latest wins).
+  let pendingStateChange = Promise.resolve();
+  let renderSeq = 0;
+  let unmounted = false;
+  const isStale = (seq: number) => seq !== renderSeq;
 
   // Set up panZoom state observer to update the store when pan/zoom changes
   const setupPanZoomObserver = () => {
@@ -44,129 +51,164 @@
     }
   };
 
-  const handleStateChange = async (state: ValidatedState) => {
-    const startTime = Date.now();
+  const handleStateChange = async (state: ValidatedState, seq: number) => {
+    if (isStale(seq) || !container) {
+      return;
+    }
     if (state.error !== undefined) {
       error = true;
       return;
     }
     error = false;
+    const nextPanZoom = state.panZoom ?? true;
+    // Do not render if there is no change in Code/Config/Rough/PanZoom
+    if (
+      hasRendered &&
+      code === state.code &&
+      config === state.mermaid &&
+      rough === state.rough &&
+      panZoom === nextPanZoom
+    ) {
+      return;
+    }
+    if (!shouldRefreshView()) {
+      return;
+    }
+
+    let didRender = false;
+    let startTime = 0;
     try {
-      if (container) {
-        // Do not render if there is no change in Code/Config/PanZoom
-        if (
-          code === state.code &&
-          config === state.mermaid &&
-          rough === state.rough &&
-          panZoom === state.panZoom
-        ) {
+      if (mayContainFontAwesome(state.code)) {
+        await waitForFontAwesomeToLoad?.();
+        if (isStale(seq)) {
           return;
         }
+      }
 
-        if (!shouldRefreshView()) {
-          return;
-        }
+      const scroll = view?.parentElement?.scrollTop;
+      delete container.dataset.processed;
 
+      if (!state.code.trim()) {
+        container.innerHTML = '';
+        setRenderedSvg(null);
+        hasRendered = true;
         code = state.code;
         config = state.mermaid;
         rough = state.rough;
-        panZoom = state.panZoom ?? true;
-
-        if (mayContainFontAwesome(code)) {
-          await waitForFontAwesomeToLoad?.();
-        }
-
-        const scroll = view?.parentElement?.scrollTop;
-        delete container.dataset.processed;
-
-        if (!code.trim()) {
-          container.innerHTML = '';
-          setRenderedSvg(null);
-          recordRenderTime(0, () => {});
-          return;
-        }
-
-        const viewID = uniqueID('graph-');
-        const { svg, bindFunctions } = await renderDiagram(
-          JSON.parse(state.mermaid || '{}') as MermaidConfig,
-          code,
-          viewID
-        );
-        if (svg.length > 0) {
-          // eslint-disable-next-line svelte/no-dom-manipulating
-          container.innerHTML = svg;
-          let graphDiv = document.querySelector<SVGSVGElement>(`#${viewID}`);
-          if (!graphDiv) {
-            throw new Error('graph-div not found');
-          }
-          if (state.rough) {
-            const svg2roughjs = new Svg2Roughjs('#container');
-            svg2roughjs.svg = graphDiv;
-            await svg2roughjs.sketch();
-            graphDiv.remove();
-            const sketch = document.querySelector<SVGSVGElement>('#container > svg');
-            if (!sketch) {
-              throw new Error('sketch not found');
-            }
-            const height = sketch.getAttribute('height');
-            const width = sketch.getAttribute('width');
-            sketch.setAttribute('id', 'graph-div');
-            sketch.setAttribute('height', '100%');
-            sketch.setAttribute('width', '100%');
-            sketch.setAttribute('viewBox', `0 0 ${width} ${height}`);
-            sketch.style.maxWidth = '100%';
-            graphDiv = sketch;
-          } else {
-            graphDiv.setAttribute('height', '100%');
-            graphDiv.style.maxWidth = '100%';
-            if (bindFunctions) {
-              bindFunctions(graphDiv);
-            }
-          }
-          // Capture a clean snapshot before svg-pan-zoom strips viewBox and wraps the viewport.
-          const box = graphDiv.getBoundingClientRect();
-          const viewBox = graphDiv.viewBox?.baseVal;
-          const width = viewBox && viewBox.width > 0 ? viewBox.width : box.width;
-          const height = viewBox && viewBox.height > 0 ? viewBox.height : box.height;
-          setRenderedSvg({
-            svg: graphDiv.cloneNode(true) as SVGSVGElement,
-            width,
-            height
-          });
-          if (state.panZoom) {
-            handlePanZoom(state, graphDiv);
-          }
-        } else {
-          setRenderedSvg(null);
-        }
-        if (view?.parentElement && scroll) {
-          view.parentElement.scrollTop = scroll;
-        }
-        error = false;
+        panZoom = nextPanZoom;
+        recordRenderTime(0, () => {});
+        return;
       }
+
+      didRender = true;
+      startTime = Date.now();
+      const viewID = uniqueID('graph-');
+      const { svg, bindFunctions } = await renderDiagram(
+        JSON.parse(state.mermaid || '{}') as MermaidConfig,
+        state.code,
+        viewID
+      );
+      if (isStale(seq)) {
+        return;
+      }
+
+      if (svg.length > 0) {
+        // Invalidate cache before mutating the container so a partial failure
+        // (e.g. svg2roughjs throwing after innerHTML is replaced) forces a re-render
+        // even if the user reverts to the previously rendered input.
+        hasRendered = false;
+        // eslint-disable-next-line svelte/no-dom-manipulating
+        container.innerHTML = svg;
+        let graphDiv = document.querySelector<SVGSVGElement>(`#${viewID}`);
+        if (!graphDiv) {
+          throw new Error('graph-div not found');
+        }
+        if (state.rough) {
+          const svg2roughjs = new Svg2Roughjs('#container');
+          svg2roughjs.svg = graphDiv;
+          await svg2roughjs.sketch();
+          graphDiv.remove();
+          if (isStale(seq)) {
+            return;
+          }
+          const sketch = document.querySelector<SVGSVGElement>('#container > svg');
+          if (!sketch) {
+            throw new Error('sketch not found');
+          }
+          const height = sketch.getAttribute('height');
+          const width = sketch.getAttribute('width');
+          sketch.setAttribute('id', 'graph-div');
+          sketch.setAttribute('height', '100%');
+          sketch.setAttribute('width', '100%');
+          sketch.setAttribute('viewBox', `0 0 ${width} ${height}`);
+          sketch.style.maxWidth = '100%';
+          graphDiv = sketch;
+        } else {
+          graphDiv.setAttribute('height', '100%');
+          graphDiv.style.maxWidth = '100%';
+          if (bindFunctions) {
+            bindFunctions(graphDiv);
+          }
+        }
+        // Capture a clean snapshot before svg-pan-zoom strips viewBox and wraps the viewport.
+        const box = graphDiv.getBoundingClientRect();
+        const viewBox = graphDiv.viewBox?.baseVal;
+        const width = viewBox && viewBox.width > 0 ? viewBox.width : box.width;
+        const height = viewBox && viewBox.height > 0 ? viewBox.height : box.height;
+        setRenderedSvg({
+          svg: graphDiv.cloneNode(true) as SVGSVGElement,
+          width,
+          height
+        });
+        if (nextPanZoom) {
+          handlePanZoom(state, graphDiv);
+        }
+      } else {
+        setRenderedSvg(null);
+      }
+      if (view?.parentElement && scroll) {
+        view.parentElement.scrollTop = scroll;
+      }
+      hasRendered = true;
+      code = state.code;
+      config = state.mermaid;
+      rough = state.rough;
+      panZoom = nextPanZoom;
+      error = false;
     } catch (error_) {
-      console.error('view fail', error_);
-      error = true;
+      hasRendered = false;
+      if (!isStale(seq)) {
+        console.error('view fail', error_);
+        error = true;
+      }
+    } finally {
+      if (didRender && !unmounted) {
+        const renderTime = Date.now() - startTime;
+        recordRenderTime(renderTime, () => {
+          updateCodeStore({});
+        });
+      }
     }
-    const renderTime = Date.now() - startTime;
-    recordRenderTime(renderTime, () => {
-      updateCodeStore({});
-    });
   };
 
   onMount(() => {
     setupPanZoomObserver();
     return () => {
+      unmounted = true;
       panZoomState.onPanZoomChange = undefined;
       setRenderedSvg(null);
     };
   });
 
-  // Queue state changes to avoid race condition
-  let pendingStateChange = Promise.resolve();
   $effect(() => {
     const state = validatedState.current;
-    pendingStateChange = pendingStateChange.then(() => handleStateChange(state).catch(() => {}));
+    const seq = ++renderSeq;
+    pendingStateChange = pendingStateChange.then(() =>
+      handleStateChange(state, seq).catch(() => {})
+    );
+    return () => {
+      renderSeq++;
+    };
   });
 </script>
 
