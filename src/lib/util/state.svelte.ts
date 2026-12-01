@@ -53,6 +53,23 @@ const validatedStateOf = (state: State): ValidatedState => ({
 const initialState = $state.snapshot(input) as State;
 // Only ever replaced wholesale, so raw (shallow) reactivity is enough.
 let validatedCurrent = $state.raw<ValidatedState>(validatedStateOf(initialState));
+let processingVersion = 0;
+
+export interface RenderedSvgSnapshot {
+  svg: SVGSVGElement;
+  width: number;
+  height: number;
+}
+
+// Snapshot of the rendered SVG taken right before svg-pan-zoom mutates the live DOM,
+// so PNG/SVG exports don't need to toggle panZoom and trigger extra re-renders.
+let renderedSvg: RenderedSvgSnapshot | null = null;
+
+export const setRenderedSvg = (snapshot: RenderedSvgSnapshot | null): void => {
+  renderedSvg = snapshot;
+};
+
+export const getRenderedSvg = (): RenderedSvgSnapshot | null => renderedSvg;
 
 const processState = async (state: State) => {
   const processed = validatedStateOf(state);
@@ -112,7 +129,11 @@ const processState = async (state: State) => {
 const persistAndProcess = (): void => {
   const snapshot = $state.snapshot(input) as State;
   writeJSON(CODE_STORE_KEY, snapshot);
+  const version = ++processingVersion;
   void processState(snapshot).then((processed) => {
+    if (version !== processingVersion) {
+      return;
+    }
     // pan/zoom are not validation outputs and may have been changed by
     // updateViewport while we were parsing. Take the live viewport rather than
     // this snapshot's, so a stale pan/zoom can't revert the viewport when the

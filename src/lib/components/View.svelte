@@ -3,7 +3,12 @@
   import { recordRenderTime, shouldRefreshView } from '#lib/util/autoSync.js';
   import { render as renderDiagram } from '#lib/util/mermaid.js';
   import { PanZoomState } from '#lib/util/panZoom.js';
-  import { updateCodeStore, updateViewport, validatedState } from '#lib/util/state.svelte.js';
+  import {
+    setRenderedSvg,
+    updateCodeStore,
+    updateViewport,
+    validatedState
+  } from '#lib/util/state.svelte.js';
   import FontAwesome, { mayContainFontAwesome } from '#lib/components/FontAwesome.svelte';
   import uniqueID from 'lodash-es/uniqueId';
   import type { MermaidConfig } from 'mermaid';
@@ -76,6 +81,7 @@
 
         if (!code.trim()) {
           container.innerHTML = '';
+          setRenderedSvg(null);
           recordRenderTime(0, () => {});
           return;
         }
@@ -117,9 +123,21 @@
               bindFunctions(graphDiv);
             }
           }
+          // Capture a clean snapshot before svg-pan-zoom strips viewBox and wraps the viewport.
+          const box = graphDiv.getBoundingClientRect();
+          const viewBox = graphDiv.viewBox?.baseVal;
+          const width = viewBox && viewBox.width > 0 ? viewBox.width : box.width;
+          const height = viewBox && viewBox.height > 0 ? viewBox.height : box.height;
+          setRenderedSvg({
+            svg: graphDiv.cloneNode(true) as SVGSVGElement,
+            width,
+            height
+          });
           if (state.panZoom) {
             handlePanZoom(state, graphDiv);
           }
+        } else {
+          setRenderedSvg(null);
         }
         if (view?.parentElement && scroll) {
           view.parentElement.scrollTop = scroll;
@@ -138,6 +156,10 @@
 
   onMount(() => {
     setupPanZoomObserver();
+    return () => {
+      panZoomState.onPanZoomChange = undefined;
+      setRenderedSvg(null);
+    };
   });
 
   // Queue state changes to avoid race condition

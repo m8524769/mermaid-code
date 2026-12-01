@@ -13,8 +13,7 @@
   import { openFolderDialog, writeBinaryFile, confirmDialog } from '#lib/util/fileSystem.js';
   import { m } from '#lib/paraglide/messages.js';
   import { toast } from 'svelte-sonner';
-  import { waitForRender } from '#lib/util/autoSync.js';
-  import { inputState, updateCodeStore, validatedState } from '#lib/util/state.svelte.js';
+  import { getRenderedSvg, validatedState } from '#lib/util/state.svelte.js';
   import { version as FAVersion } from '@fortawesome/fontawesome-free/package.json';
   import { toBase64, toUint8Array } from 'js-base64';
   import DownloadIcon from '~icons/material-symbols/download';
@@ -38,7 +37,7 @@
    * svg2roughjs copies foreignObject elements but their height is often insufficient,
    * causing text bottom edges to be cut off regardless of language.
    */
-  const fixForeignObjectClipping = (svg: HTMLElement) => {
+  const fixForeignObjectClipping = (svg: SVGSVGElement) => {
     const foreignObjects = svg.querySelectorAll('foreignObject');
     foreignObjects.forEach((foreignObj) => {
       const currentHeight = parseFloat(foreignObj.getAttribute('height') || '0');
@@ -64,20 +63,24 @@
   };
 
   const getSvgElement = () => {
-    const svgElement = document.querySelector('#container svg')?.cloneNode(true) as HTMLElement;
+    const snapshot = getRenderedSvg();
+    if (!snapshot) {
+      throw new Error('svg not found');
+    }
+    const svgElement = snapshot.svg.cloneNode(true) as SVGSVGElement;
     svgElement.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
     return svgElement;
   };
 
   const getBase64SVG = (
-    svg?: HTMLElement,
+    svg?: SVGSVGElement,
     width?: number,
     height?: number,
     forCanvas = false
   ): string => {
     if (svg) {
       // Prevents the SVG size of the interface from being changed
-      svg = svg.cloneNode(true) as HTMLElement;
+      svg = svg.cloneNode(true) as SVGSVGElement;
     }
     if (height) {
       svg?.setAttribute('height', `${height}px`);
@@ -142,24 +145,20 @@
   };
 
   const exportImage = async (event: Event, exporter: Exporter) => {
-    updateCodeStore({ panZoom: false });
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    await waitForRender();
-    const canvas = document.createElement('canvas');
-    const svg = document.querySelector<HTMLElement>('#container svg');
-    if (!svg) {
+    event.stopPropagation();
+    event.preventDefault();
+
+    const snapshot = getRenderedSvg();
+    if (!snapshot) {
       throw new Error('svg not found');
     }
 
-    const box = svg.getBoundingClientRect();
+    const { svg, width: contentWidth, height: contentHeight } = snapshot;
+    if (!contentWidth || !contentHeight) {
+      throw new Error('svg has invalid dimensions');
+    }
 
-    // In rough mode, SVG has width/height="100%" so getBoundingClientRect returns
-    // the container size, not the actual diagram size. Use viewBox dimensions instead.
-    const svgEl = svg as unknown as SVGSVGElement;
-    const viewBox = svgEl.viewBox?.baseVal;
-    const contentWidth = viewBox && viewBox.width > 0 ? viewBox.width : box.width;
-    const contentHeight = viewBox && viewBox.height > 0 ? viewBox.height : box.height;
-
+    const canvas = document.createElement('canvas');
     if (imageSizeMode === 'width') {
       const ratio = contentHeight / contentWidth;
       canvas.width = imageSize;
@@ -183,20 +182,15 @@
     context.fillRect(0, 0, canvas.width, canvas.height);
 
     const image = new Image();
-    image.addEventListener('load', () => {
-      exporter(context, image)();
-      updateCodeStore({ panZoom: true });
+    await new Promise<void>((resolve, reject) => {
+      image.addEventListener('load', () => resolve(), { once: true });
+      image.addEventListener('error', () => reject(new Error('Failed to load SVG image')), {
+        once: true
+      });
+      image.src = `data:image/svg+xml;base64,${getBase64SVG(svg, canvas.width, canvas.height, true)}`;
     });
-    image.src = `data:image/svg+xml;base64,${getBase64SVG(svg, canvas.width, canvas.height, true)}`;
-    // Fallback to set panZoom to true after 2 seconds
-    // This is a workaround for the case when the image is not loaded
-    setTimeout(() => {
-      if (!inputState.panZoom) {
-        updateCodeStore({ panZoom: true });
-      }
-    }, 2000);
-    event.stopPropagation();
-    event.preventDefault();
+
+    exporter(context, image)();
   };
 
   const downloadImage: Exporter = (context, image) => {
