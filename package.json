@@ -57,7 +57,7 @@
     "eslint-plugin-svelte": "^3.24.1",
     "globals": "^17.14.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.2",
+    "lint-staged": "^17.6.3",
     "paneforge": "1.0.2",
     "prettier": "^3.10.1",
     "prettier-plugin-svelte": "^4.2.0",
