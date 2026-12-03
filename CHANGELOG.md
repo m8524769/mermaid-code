@@ -2,6 +2,18 @@
 
 All notable changes to Mermaid Code are documented here.
 
+## [v0.9.8] - 2026-12-03
+
+### Changed
+
+- **Instant, flicker-free image export**: exporting to PNG or copying an image to the clipboard now completes right away without the 1-second pause or canvas flash.
+- **Updated Mermaid to 12.4.1**: rendering fixes and layout tweaks — see the [Mermaid 12.4.1 release notes](https://github.com/mermaid-js/mermaid/releases#release-mermaid@12.4.1).
+
+### Fixed
+
+- **Long syntax errors no longer cover the editor**: the syntax error panel now has a maximum height and scrolls vertically, so long error messages (such as an unrecognized diagram type) won't hide the code editor.
+- **More reliable preview updates when editing or switching tabs**: quickly switching tabs or editing a diagram no longer flashes outdated previews or gets stuck on a stale image after a render error.
+
 ## [v0.9.7] - 2026-11-28
 
 ### Changed
