@@ -6,12 +6,13 @@
 //   pnpm preview:site
 //   PORT=8080 node scripts/preview-site.mjs
 
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, resolve } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const siteDir = resolve(fileURLToPath(new URL('../site', import.meta.url)));
+const siteDir = realpathSync(resolve(fileURLToPath(new URL('../site', import.meta.url))));
+const sitePrefix = siteDir.endsWith(sep) ? siteDir : `${siteDir}${sep}`;
 const port = Number(process.env.PORT) || 4173;
 const host = process.env.HOST || '127.0.0.1';
 
@@ -29,34 +30,41 @@ const MIME = {
 };
 
 const server = createServer((req, res) => {
-  const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
-  const relative = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-  let filePath = resolve(siteDir, relative);
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
 
-  // Prevent path traversal outside site/
-  if (!filePath.startsWith(siteDir)) {
+  const relative = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  const baseResolved = resolve(siteDir, relative);
+  if (baseResolved !== siteDir && !baseResolved.startsWith(sitePrefix)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
   }
 
-  // Clean URL resolution (e.g. /download -> /download.html)
-  if (!existsSync(filePath) && existsSync(`${filePath}.html`)) {
-    filePath = `${filePath}.html`;
-  } else if (existsSync(filePath) && statSync(filePath).isDirectory()) {
-    const indexFile = join(filePath, 'index.html');
-    if (existsSync(indexFile)) filePath = indexFile;
-  }
+  // Clean URL resolution (e.g. /download -> /download.html, /dir -> /dir/index.html)
+  const candidates = [relative, `${relative}.html`, join(relative, 'index.html')];
+  for (const rel of candidates) {
+    const candidate = resolve(siteDir, rel);
+    if (!candidate.startsWith(sitePrefix)) continue;
+    if (!existsSync(candidate)) continue;
+    const realPath = realpathSync(candidate);
+    if (!realPath.startsWith(sitePrefix)) continue;
+    if (!statSync(realPath).isFile()) continue;
 
-  if (!existsSync(filePath) || statSync(filePath).isDirectory()) {
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('404 Not Found');
+    const contentType = MIME[extname(realPath).toLowerCase()] || 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': 'no-store' });
+    createReadStream(realPath).pipe(res);
     return;
   }
 
-  const contentType = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
-  res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': 'no-store' });
-  createReadStream(filePath).pipe(res);
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('404 Not Found');
 });
 
 server.listen(port, host, () => {
