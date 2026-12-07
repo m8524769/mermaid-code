@@ -59,7 +59,7 @@
     "husky": "^9.1.7",
     "lint-staged": "^17.6.2",
     "paneforge": "1.0.2",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "prettier-plugin-svelte": "^4.2.0",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "svelte": "^5.59.2",
