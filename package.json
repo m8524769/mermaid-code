@@ -46,7 +46,7 @@
     "@tauri-apps/cli": "^2.12.4",
     "@types/hammerjs": "^2.0.46",
     "@types/lodash-es": "^4.17.12",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/ui": "^5.1.2",
     "bits-ui": "^2.22.0",
@@ -115,7 +115,7 @@
     ]
   },
   "engines": {
-    "node": ">=24.22.3"
+    "node": ">=24.24.0"
   },
   "packageManager": "pnpm@12.26.0+sha512.5b4e5e08e703dcbc8bfe091e747d1cf70b3449d96da39137b050cb4904f3eaa4ce3cf9e45fb09a3290a64f03d8e8b370f95b90ef9a937fd00fb39f83348345a9"
 }
