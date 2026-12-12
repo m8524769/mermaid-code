@@ -1,5 +1,4 @@
 import adapter from '@sveltejs/adapter-static';
-import 'dotenv/config';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { sveltekit } from '@sveltejs/kit/vite';
