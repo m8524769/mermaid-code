@@ -52,14 +52,14 @@
 {/if}
 
 {#if platform === 'windows'}
-  <div class="flex h-8 shrink-0 items-stretch border-b text-xs select-none">
+  <div class="flex h-8 shrink-0 items-stretch border-b text-[13px] select-none">
     <Tip content={sidebarOpen ? m.hide_sidebar() : m.show_sidebar()} side="bottom">
       {#snippet children(props)}
         <button {...props} class="px-3 hover:bg-muted" onclick={onToggleSidebar}>
           {#if sidebarOpen}
-            <SidebarCloseIcon class="size-3.5" />
+            <SidebarCloseIcon class="size-4" />
           {:else}
-            <SidebarOpenIcon class="size-3.5" />
+            <SidebarOpenIcon class="size-4" />
           {/if}
         </button>
       {/snippet}
@@ -67,16 +67,16 @@
 
     <div class="mx-1 my-1.5 w-px bg-border"></div>
 
-    <button class="px-3 hover:bg-muted" onclick={(e) => popupMenu(e, 'file')}>
+    <button class="px-2.5 hover:bg-muted" onclick={(e) => popupMenu(e, 'file')}>
       {m.menu_file()}
     </button>
-    <button class="px-3 hover:bg-muted" onclick={(e) => popupMenu(e, 'view')}>
+    <button class="px-2.5 hover:bg-muted" onclick={(e) => popupMenu(e, 'view')}>
       {m.menu_view()}
     </button>
-    <button class="px-3 hover:bg-muted" onclick={(e) => popupMenu(e, 'window')}>
+    <button class="px-2.5 hover:bg-muted" onclick={(e) => popupMenu(e, 'window')}>
       {m.menu_window()}
     </button>
-    <button class="px-3 hover:bg-muted" onclick={(e) => popupMenu(e, 'help')}>
+    <button class="px-2.5 hover:bg-muted" onclick={(e) => popupMenu(e, 'help')}>
       {m.menu_help()}
     </button>
 
