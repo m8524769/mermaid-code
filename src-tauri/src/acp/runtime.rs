@@ -459,61 +459,65 @@ impl AcpRuntime {
             }
         }
 
-        // Atomically verify Stop was not requested during startup and promote
-        // the run to active before emitting SessionReady or sending the prompt.
-        let cancelled = {
+        // Atomically check startup cancellation, queue the initial prompt, and
+        // promote the run so Stop/`kill_run` can never interleave between
+        // promotion and prompt submission.
+        enum StartupOutcome {
+            Started,
+            Cancelled,
+            PromptFailed(String),
+        }
+
+        let outcome = {
             let mut st = self.state.lock().await;
             if st.starting_runs.remove(run_id) == Some(true) {
-                true
+                StartupOutcome::Cancelled
             } else {
-                if let Some(prev_run) = st
-                    .session_to_run
-                    .insert(session_id.clone(), run_id.to_string())
-                {
-                    if prev_run != run_id {
-                        st.run_to_session.remove(&prev_run);
+                match self.submit_prompt_turn(session_id.clone(), prompt) {
+                    Ok(()) => {
+                        if let Some(prev_run) = st
+                            .session_to_run
+                            .insert(session_id.clone(), run_id.to_string())
+                        {
+                            if prev_run != run_id {
+                                st.run_to_session.remove(&prev_run);
+                            }
+                        }
+                        st.run_to_session.insert(
+                            run_id.to_string(),
+                            ActiveRun {
+                                session_id: session_id.clone(),
+                                auto_approve,
+                            },
+                        );
+                        st.mappers
+                            .insert(session_id.clone(), AcpSessionMapper::new());
+                        emit_agent_event(
+                            &app,
+                            run_id,
+                            &DriverEvent::SessionReady {
+                                session_id: session_id.clone(),
+                            },
+                        );
+                        StartupOutcome::Started
                     }
+                    Err(err) => StartupOutcome::PromptFailed(err),
                 }
-                st.run_to_session.insert(
-                    run_id.to_string(),
-                    ActiveRun {
-                        session_id: session_id.clone(),
-                        auto_approve,
-                    },
-                );
-                st.mappers
-                    .insert(session_id.clone(), AcpSessionMapper::new());
-                false
             }
         };
 
-        if cancelled {
-            self.close_session_best_effort(&session_id).await;
-            emit_cancelled_startup(&app, run_id);
-            return Ok(());
-        }
-
-        emit_agent_event(
-            &app,
-            run_id,
-            &DriverEvent::SessionReady {
-                session_id: session_id.clone(),
-            },
-        );
-
-        if let Err(err) = self.submit_prompt_turn(session_id.clone(), prompt) {
-            {
-                let mut st = self.state.lock().await;
-                st.run_to_session.remove(run_id);
-                if st.session_to_run.get(&session_id).map(String::as_str) == Some(run_id) {
-                    st.session_to_run.remove(&session_id);
-                    st.mappers.remove(&session_id);
-                }
+        match outcome {
+            StartupOutcome::Started => Ok(()),
+            StartupOutcome::Cancelled => {
+                self.close_session_best_effort(&session_id).await;
+                emit_cancelled_startup(&app, run_id);
+                Ok(())
             }
-            self.close_session_best_effort(&session_id).await;
-            return Err(err);
+            StartupOutcome::PromptFailed(err) => {
+                self.close_session_best_effort(&session_id).await;
+                Err(err)
+            }
         }
-        Ok(())
     }
 
     async fn is_starting_cancelled(&self, run_id: &str) -> bool {
@@ -848,7 +852,7 @@ pub fn pick_permission_outcome(
 
 /// Normalizes local paths so Windows paths like `C:\Users\example\repo` and
 /// URI-style `/C:/Users/example/repo` compare equal cleanly while preserving
-/// native Unix path characters (including literal backslashes).
+/// native Unix path characters (including literal backslashes and whitespace).
 pub fn normalize_path_for_compare(raw: &str) -> String {
     let trimmed = raw.trim();
     let bytes = trimmed.as_bytes();
@@ -867,7 +871,7 @@ pub fn normalize_path_for_compare(raw: &str) -> String {
         }
         s.to_lowercase()
     } else {
-        let mut s = trimmed.to_string();
+        let mut s = raw.to_string();
         while s.len() > 1 && s.ends_with('/') {
             s.pop();
         }
@@ -999,10 +1003,14 @@ mod tests {
             normalize_path_for_compare("/Users/alice/projects/demo/"),
             "/Users/alice/projects/demo"
         );
-        // Unix paths preserve literal backslashes
+        // Unix paths preserve literal backslashes and whitespace
         assert_ne!(
             normalize_path_for_compare(r"/tmp/work\notes"),
             normalize_path_for_compare("/tmp/work/notes")
+        );
+        assert_ne!(
+            normalize_path_for_compare("/tmp/work"),
+            normalize_path_for_compare("/tmp/work ")
         );
         assert_eq!(normalize_path_for_compare(r"C:\"), "c:/");
         assert_eq!(normalize_path_for_compare("/C:/"), "c:/");

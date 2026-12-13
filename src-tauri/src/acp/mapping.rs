@@ -4,7 +4,7 @@
 //! This is the only module that depends on both `agent_client_protocol::v1::schema`
 //! and `crate::agent`. `acp::connector` remains completely protocol-pure.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use agent_client_protocol::v1::schema::{
     ContentBlock, ContentChunk, PromptResponse, SessionUpdate, StopReason, ToolCall,
@@ -20,7 +20,6 @@ use crate::agent::{DriverEvent, HistoryMessage};
 pub struct AcpSessionMapper {
     current_msg_id: Option<String>,
     current_wire_msg_id: Option<String>,
-    wire_id_segments: HashMap<String, u32>,
     current_text: String,
     current_thinking: String,
     msg_seq: u64,
@@ -173,16 +172,8 @@ impl AcpSessionMapper {
                 }
             }
             self.flush_message(events);
-            let seg = self
-                .wire_id_segments
-                .entry(mid.to_string())
-                .and_modify(|c| *c += 1)
-                .or_insert(1);
-            let row_id = if *seg == 1 {
-                mid.to_string()
-            } else {
-                format!("{mid}#{seg}")
-            };
+            self.msg_seq += 1;
+            let row_id = format!("acp-msg-{}", self.msg_seq);
             self.current_wire_msg_id = Some(mid.to_string());
             self.current_msg_id = Some(row_id.clone());
             row_id
@@ -619,7 +610,7 @@ mod tests {
         let _ = mapper.handle_update(c1.update);
         let ev_c2 = mapper.handle_update(c2.update);
         assert!(
-            matches!(&ev_c2[0], DriverEvent::Message { id, text, is_streaming: true, .. } if id == "step-5" && text == "Hello world")
+            matches!(&ev_c2[0], DriverEvent::Message { id, text, is_streaming: true, .. } if id == "acp-msg-1" && text == "Hello world")
         );
 
         // Prompt finish flushes message (is_streaming: false), emits usage and Exit(is_final: false)
@@ -629,7 +620,7 @@ mod tests {
         .unwrap();
         let fin = mapper.finish_turn(&resp);
         assert!(
-            matches!(&fin[0], DriverEvent::Message { id, is_streaming: false, .. } if id == "step-5")
+            matches!(&fin[0], DriverEvent::Message { id, is_streaming: false, .. } if id == "acp-msg-1")
         );
         assert!(matches!(&fin[1], DriverEvent::Usage { output_tokens: 42 }));
         assert!(matches!(
@@ -689,12 +680,21 @@ mod tests {
 
         let ev_before = mapper.handle_update(before.update);
         assert!(
-            matches!(&ev_before[0], DriverEvent::Message { id, text, .. } if id == "m-1" && text == "Before tool")
+            matches!(&ev_before[0], DriverEvent::Message { id, text, .. } if id == "acp-msg-1" && text == "Before tool")
         );
         let _ = mapper.handle_update(tool.update);
         let ev_after = mapper.handle_update(after.update);
         assert!(
-            matches!(&ev_after[0], DriverEvent::Message { id, text, .. } if id == "m-1#2" && text == "After tool")
+            matches!(&ev_after[0], DriverEvent::Message { id, text, .. } if id == "acp-msg-2" && text == "After tool")
+        );
+        // Even a wire messageId matching a generated row ID gets its own fresh row ID.
+        let colliding: SessionNotification = serde_json::from_str(
+            r#"{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Distinct"},"messageId":"acp-msg-2"}}"#,
+        )
+        .unwrap();
+        let ev_colliding = mapper.handle_update(colliding.update);
+        assert!(
+            matches!(ev_colliding.last(), Some(DriverEvent::Message { id, text, .. }) if id == "acp-msg-3" && text == "Distinct")
         );
     }
 

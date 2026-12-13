@@ -310,6 +310,7 @@
   });
 
   async function setPermissionMode(m: PermissionMode) {
+    const prev = permissionMode;
     permissionMode = m;
     if (runId) {
       try {
@@ -317,6 +318,8 @@
         await invoke('set_agent_permission_mode', { runId, mode: m });
       } catch (e) {
         console.error('[agent] setPermissionMode error:', e);
+        permissionMode = prev;
+        agentState.getSlice(selectedAgentId).errorMsg = e instanceof Error ? e.message : String(e);
       }
     }
   }
@@ -1437,7 +1440,7 @@
         onclick={isProcessing ? interruptRun : sendMessage}
         class="rounded-lg bg-primary p-2 text-primary-foreground hover:opacity-80 disabled:opacity-40"
         disabled={!workingFolder ||
-          sending ||
+          (!isProcessing && sending) ||
           (!isProcessing && !inputText.trim()) ||
           !!pendingPermission ||
           cliAvailable !== true}>
