@@ -180,7 +180,7 @@ body {
   background: conic-gradient(#7c3aed, #db2777, #ea580c, #eab308, #22c55e, #3b82f6, #7c3aed);
   pointer-events: none;
   @media (prefers-reduced-motion: no-preference) {
-    animation: btn-border-rotate 1.5s linear infinite paused;
+    animation: btn-border-rotate 3s linear infinite paused;
   }
 }
 
