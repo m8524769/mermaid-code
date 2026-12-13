@@ -4,7 +4,7 @@
 //! login hint) live in [`AcpAgentProfile`] so [`AcpRuntime`] and `agent.rs`
 //! contain no per-agent hardcoding.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -77,6 +77,7 @@ struct ActiveRun {
 }
 
 struct PendingPermission {
+    run_id: String,
     session_id: String,
     options: Vec<PermissionOption>,
 }
@@ -85,8 +86,23 @@ struct PendingPermission {
 struct RuntimeState {
     run_to_session: HashMap<String, ActiveRun>,
     session_to_run: HashMap<String, String>,
+    /// Runs currently in `start_session` before `run_to_session` is populated.
+    /// Value is `true` once Stop / `kill_run` has requested cancellation.
+    starting_runs: HashMap<String, bool>,
     mappers: HashMap<String, AcpSessionMapper>,
     pending_permissions: HashMap<String, PendingPermission>,
+}
+
+type SessionOpMap = Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>;
+
+async fn get_session_op_lock(map: &SessionOpMap, session_id: &str) -> Arc<Mutex<()>> {
+    let mut guard = map.lock().await;
+    // Prune idle entries that no task is holding or waiting on.
+    guard.retain(|_, v| Arc::strong_count(v) > 1);
+    guard
+        .entry(session_id.to_string())
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
 }
 
 /// Persistent ACP CLI process handle shared across all sessions for one agent profile.
@@ -94,6 +110,9 @@ pub struct AcpRuntime {
     profile: AcpAgentProfile,
     connector: Arc<AcpConnector>,
     state: Arc<Mutex<RuntimeState>>,
+    /// Per-session operation locks serializing `load_session_history`,
+    /// `resume_session`, and deferred `close_session` for the same session ID.
+    session_ops: SessionOpMap,
     #[allow(dead_code)] // keeps child alive until drop (`kill_on_drop(true)`)
     child: Arc<Mutex<tokio::process::Child>>,
 }
@@ -140,12 +159,14 @@ impl AcpRuntime {
 
         let connector = Arc::new(connector);
         let state = Arc::new(Mutex::new(RuntimeState::default()));
+        let session_ops: SessionOpMap = Arc::new(Mutex::new(HashMap::new()));
         let child = Arc::new(Mutex::new(child));
 
         let runtime = Arc::new(Self {
             profile: profile.clone(),
             connector: Arc::clone(&connector),
             state: Arc::clone(&state),
+            session_ops,
             child: Arc::clone(&child),
         });
 
@@ -182,51 +203,57 @@ impl AcpRuntime {
                         ..
                     } => {
                         let sid = session_id.0.as_ref();
-                        let (run_id, auto_approve) = {
-                            let st = state_ev.lock().await;
+                        // Resolve ownership and register interactive pending requests
+                        // under the same lock so `kill_run` cannot interleave.
+                        let decision = {
+                            let mut st = state_ev.lock().await;
                             match st.session_to_run.get(sid).and_then(|rid| {
                                 st.run_to_session
                                     .get(rid)
                                     .map(|r| (rid.clone(), r.auto_approve))
                             }) {
-                                Some(pair) => pair,
-                                None => {
-                                    let _ = conn_ev.respond_permission(
-                                        &request_id,
-                                        RequestPermissionOutcome::Cancelled,
+                                Some((run_id, true)) => Some((run_id, true)),
+                                Some((run_id, false)) => {
+                                    st.pending_permissions.insert(
+                                        request_id.clone(),
+                                        PendingPermission {
+                                            run_id: run_id.clone(),
+                                            session_id: sid.to_string(),
+                                            options: options.clone(),
+                                        },
                                     );
-                                    continue;
+                                    Some((run_id, false))
                                 }
+                                None => None,
                             }
                         };
 
-                        if auto_approve {
-                            let outcome = pick_permission_outcome(&options, true);
-                            let _ = conn_ev.respond_permission(&request_id, outcome);
-                            continue;
+                        match decision {
+                            None => {
+                                let _ = conn_ev.respond_permission(
+                                    &request_id,
+                                    RequestPermissionOutcome::Cancelled,
+                                );
+                            }
+                            Some((_, true)) => {
+                                let outcome = pick_permission_outcome(&options, true, true)
+                                    .unwrap_or(RequestPermissionOutcome::Cancelled);
+                                let _ = conn_ev.respond_permission(&request_id, outcome);
+                            }
+                            Some((run_id, false)) => {
+                                let (tool_name, tool_input) = format_permission_tool(&tool_call);
+                                emit_agent_event(
+                                    &app_ev,
+                                    &run_id,
+                                    &DriverEvent::PermissionRequest {
+                                        request_id,
+                                        tool_name,
+                                        tool_input,
+                                        requires_user_interaction: false,
+                                    },
+                                );
+                            }
                         }
-
-                        {
-                            let mut st = state_ev.lock().await;
-                            st.pending_permissions.insert(
-                                request_id.clone(),
-                                PendingPermission {
-                                    session_id: sid.to_string(),
-                                    options,
-                                },
-                            );
-                        }
-                        let (tool_name, tool_input) = format_permission_tool(&tool_call);
-                        emit_agent_event(
-                            &app_ev,
-                            &run_id,
-                            &DriverEvent::PermissionRequest {
-                                request_id,
-                                tool_name,
-                                tool_input,
-                                requires_user_interaction: false,
-                            },
-                        );
                     }
                     AcpEvent::PromptFinished { session_id, result } => {
                         // Processed in strict FIFO order after all `SessionUpdate`s for this turn.
@@ -258,6 +285,7 @@ impl AcpRuntime {
                         let active_runs: Vec<String> = {
                             let mut st = state_ev.lock().await;
                             st.session_to_run.clear();
+                            st.starting_runs.clear();
                             st.mappers.clear();
                             st.pending_permissions.clear();
                             st.run_to_session.drain().map(|(rid, _)| rid).collect()
@@ -302,11 +330,22 @@ impl AcpRuntime {
     }
 
     pub async fn owns_run(&self, run_id: &str) -> bool {
-        self.state.lock().await.run_to_session.contains_key(run_id)
+        let st = self.state.lock().await;
+        st.run_to_session.contains_key(run_id) || st.starting_runs.contains_key(run_id)
     }
 
-    /// Starts a new session or resumes an existing one, sets mode, emits
-    /// `SessionReady`, and submits the initial `session/prompt` turn.
+    /// Pre-registers a run ID in `starting_runs` before handing off from
+    /// `AgentManager` cold-start tracking so there is no gap for Stop/`kill_run`.
+    pub async fn begin_starting(&self, run_id: &str, already_cancelled: bool) {
+        let mut st = self.state.lock().await;
+        let entry = st.starting_runs.entry(run_id.to_string()).or_insert(false);
+        if already_cancelled {
+            *entry = true;
+        }
+    }
+
+    /// Starts a new session or resumes an existing one, applies the requested
+    /// mode, emits `SessionReady`, and submits the initial `session/prompt` turn.
     pub async fn start_session(
         &self,
         app: AppHandle,
@@ -316,17 +355,65 @@ impl AcpRuntime {
         permission_mode: Option<String>,
         prompt: String,
     ) -> Result<(), String> {
+        {
+            let mut st = self.state.lock().await;
+            st.starting_runs.entry(run_id.clone()).or_insert(false);
+        }
+
+        let result = self
+            .start_session_inner(
+                app,
+                &run_id,
+                folder_path,
+                resume_session_id,
+                permission_mode,
+                prompt,
+            )
+            .await;
+
+        {
+            let mut st = self.state.lock().await;
+            st.starting_runs.remove(&run_id);
+        }
+        result
+    }
+
+    async fn start_session_inner(
+        &self,
+        app: AppHandle,
+        run_id: &str,
+        folder_path: String,
+        resume_session_id: Option<String>,
+        permission_mode: Option<String>,
+        prompt: String,
+    ) -> Result<(), String> {
+        // Serialize resume against any in-flight history preview / deferred close
+        // targeting the same session ID.
+        let _session_guard = if let Some(ref rid) = resume_session_id {
+            let op_lock = get_session_op_lock(&self.session_ops, rid).await;
+            Some(op_lock.lock_owned().await)
+        } else {
+            None
+        };
+
+        if self.is_starting_cancelled(run_id).await {
+            emit_cancelled_startup(&app, run_id);
+            return Ok(());
+        }
+
         let mcp_servers = build_http_mcp_servers(&app).await;
         let (acp_mode, auto_approve) = self.profile.map_permission_mode(permission_mode.as_deref());
+        let is_resume = resume_session_id.is_some();
 
-        let session_id = if let Some(rid) = resume_session_id {
+        let (session_id, current_mode) = if let Some(rid) = resume_session_id {
             let req = ResumeSessionRequest::new(rid.clone(), &folder_path).mcp_servers(mcp_servers);
-            let _resp =
+            let resp =
                 tokio::time::timeout(Duration::from_secs(20), self.connector.resume_session(req))
                     .await
                     .map_err(|_| format!("{} session/resume timed out", self.profile.display_name))?
                     .map_err(|e| format_acp_error(&self.profile, "session/resume", e))?;
-            rid
+            let mode = resp.modes.map(|m| m.current_mode_id.0.to_string());
+            (rid, mode)
         } else {
             let req = NewSessionRequest::new(&folder_path).mcp_servers(mcp_servers);
             let resp =
@@ -334,55 +421,118 @@ impl AcpRuntime {
                     .await
                     .map_err(|_| format!("{} session/new timed out", self.profile.display_name))?
                     .map_err(|e| format_acp_error(&self.profile, "session/new", e))?;
-            resp.session_id.0.to_string()
+            let mode = resp.modes.map(|m| m.current_mode_id.0.to_string());
+            (resp.session_id.0.to_string(), mode)
         };
 
-        // Register run <-> session before emitting SessionReady or sending prompt
-        {
-            let mut st = self.state.lock().await;
-            if let Some(prev_run) = st.session_to_run.insert(session_id.clone(), run_id.clone()) {
-                if prev_run != run_id {
-                    st.run_to_session.remove(&prev_run);
-                }
-            }
-            st.run_to_session.insert(
-                run_id.clone(),
-                ActiveRun {
-                    session_id: session_id.clone(),
-                    auto_approve,
-                },
-            );
-            st.mappers
-                .insert(session_id.clone(), AcpSessionMapper::new());
+        if self.is_starting_cancelled(run_id).await {
+            self.close_session_best_effort(&session_id).await;
+            emit_cancelled_startup(&app, run_id);
+            return Ok(());
         }
 
-        if acp_mode != self.profile.mode_default {
-            let _ = tokio::time::timeout(
+        // Enforce requested permission mode before submitting the prompt.
+        // Skip the RPC when the server already confirmed `current_mode_id == acp_mode`;
+        // otherwise require explicit confirmation before continuing.
+        let needs_set_mode = match current_mode.as_deref() {
+            Some(cur) => cur != acp_mode,
+            None => is_resume || acp_mode != self.profile.mode_default,
+        };
+        if needs_set_mode {
+            let mode_res = tokio::time::timeout(
                 Duration::from_secs(10),
                 self.connector
                     .set_session_mode(SetSessionModeRequest::new(session_id.clone(), acp_mode)),
             )
             .await;
+            let mode_err = match mode_res {
+                Ok(Ok(_)) => None,
+                Ok(Err(e)) => Some(format_acp_error(&self.profile, "session/set_mode", e)),
+                Err(_) => Some(format!(
+                    "{} session/set_mode timed out",
+                    self.profile.display_name
+                )),
+            };
+            if let Some(err) = mode_err {
+                self.close_session_best_effort(&session_id).await;
+                return Err(err);
+            }
+        }
+
+        // Atomically verify Stop was not requested during startup and promote
+        // the run to active before emitting SessionReady or sending the prompt.
+        let cancelled = {
+            let mut st = self.state.lock().await;
+            if st.starting_runs.remove(run_id) == Some(true) {
+                true
+            } else {
+                if let Some(prev_run) = st
+                    .session_to_run
+                    .insert(session_id.clone(), run_id.to_string())
+                {
+                    if prev_run != run_id {
+                        st.run_to_session.remove(&prev_run);
+                    }
+                }
+                st.run_to_session.insert(
+                    run_id.to_string(),
+                    ActiveRun {
+                        session_id: session_id.clone(),
+                        auto_approve,
+                    },
+                );
+                st.mappers
+                    .insert(session_id.clone(), AcpSessionMapper::new());
+                false
+            }
+        };
+
+        if cancelled {
+            self.close_session_best_effort(&session_id).await;
+            emit_cancelled_startup(&app, run_id);
+            return Ok(());
         }
 
         emit_agent_event(
             &app,
-            &run_id,
+            run_id,
             &DriverEvent::SessionReady {
                 session_id: session_id.clone(),
             },
         );
 
         if let Err(err) = self.submit_prompt_turn(session_id.clone(), prompt) {
-            let mut st = self.state.lock().await;
-            st.run_to_session.remove(&run_id);
-            if st.session_to_run.get(&session_id).map(String::as_str) == Some(run_id.as_str()) {
-                st.session_to_run.remove(&session_id);
-                st.mappers.remove(&session_id);
+            {
+                let mut st = self.state.lock().await;
+                st.run_to_session.remove(run_id);
+                if st.session_to_run.get(&session_id).map(String::as_str) == Some(run_id) {
+                    st.session_to_run.remove(&session_id);
+                    st.mappers.remove(&session_id);
+                }
             }
+            self.close_session_best_effort(&session_id).await;
             return Err(err);
         }
         Ok(())
+    }
+
+    async fn is_starting_cancelled(&self, run_id: &str) -> bool {
+        self.state
+            .lock()
+            .await
+            .starting_runs
+            .get(run_id)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    async fn close_session_best_effort(&self, session_id: &str) {
+        let _ = tokio::time::timeout(
+            Duration::from_secs(3),
+            self.connector
+                .close_session(CloseSessionRequest::new(session_id.to_string())),
+        )
+        .await;
     }
 
     /// Sends a follow-up user turn or interrupts (`"\x03"`) an active run.
@@ -393,11 +543,18 @@ impl AcpRuntime {
         content: &str,
     ) -> Result<(), String> {
         let session_id = {
-            let st = self.state.lock().await;
-            st.run_to_session
-                .get(run_id)
-                .map(|r| r.session_id.clone())
-                .ok_or_else(|| "Run not found".to_string())?
+            let mut st = self.state.lock().await;
+            if let Some(active) = st.run_to_session.get(run_id) {
+                active.session_id.clone()
+            } else if let Some(cancelled) = st.starting_runs.get_mut(run_id) {
+                if content == "\x03" {
+                    *cancelled = true;
+                    return Ok(());
+                }
+                return Err("Session is still starting".to_string());
+            } else {
+                return Err("Run not found".to_string());
+            }
         };
 
         if content == "\x03" {
@@ -416,15 +573,26 @@ impl AcpRuntime {
     pub async fn kill_run(&self, run_id: &str) -> bool {
         let (removed, cancelled_perms) = {
             let mut st = self.state.lock().await;
+            if let Some(cancelled) = st.starting_runs.get_mut(run_id) {
+                *cancelled = true;
+                return true;
+            }
             let Some(active) = st.run_to_session.remove(run_id) else {
                 return false;
             };
-            st.session_to_run.remove(&active.session_id);
-            st.mappers.remove(&active.session_id);
+            if st
+                .session_to_run
+                .get(&active.session_id)
+                .map(String::as_str)
+                == Some(run_id)
+            {
+                st.session_to_run.remove(&active.session_id);
+                st.mappers.remove(&active.session_id);
+            }
             let perm_ids: Vec<String> = st
                 .pending_permissions
                 .iter()
-                .filter(|(_, p)| p.session_id == active.session_id)
+                .filter(|(_, p)| p.run_id == run_id || p.session_id == active.session_id)
                 .map(|(id, _)| id.clone())
                 .collect();
             for pid in &perm_ids {
@@ -441,87 +609,149 @@ impl AcpRuntime {
 
         let _ = self.connector.cancel(removed.clone());
         let conn = Arc::clone(&self.connector);
+        let state = Arc::clone(&self.state);
+        let session_ops = Arc::clone(&self.session_ops);
         tokio::spawn(async move {
-            let _ = tokio::time::timeout(
-                Duration::from_secs(5),
-                conn.close_session(CloseSessionRequest::new(removed)),
-            )
-            .await;
+            let op_lock = get_session_op_lock(&session_ops, &removed).await;
+            let _guard = op_lock.lock().await;
+            // Skip closing if a successor run has already resumed this session.
+            let is_live = state.lock().await.session_to_run.contains_key(&removed);
+            if !is_live {
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    conn.close_session(CloseSessionRequest::new(removed)),
+                )
+                .await;
+            }
         });
         true
     }
 
-    /// Answers a pending interactive permission request.
-    pub async fn respond_permission(&self, request_id: &str, approved: bool) -> Result<(), String> {
-        let pending = {
+    /// Answers a pending interactive permission request owned by `run_id`.
+    pub async fn respond_permission(
+        &self,
+        run_id: &str,
+        request_id: &str,
+        approved: bool,
+    ) -> Result<(), String> {
+        let outcome = {
             let mut st = self.state.lock().await;
-            st.pending_permissions.remove(request_id)
-        }
-        .ok_or_else(|| format!("Permission request not found: {request_id}"))?;
+            let pending = st
+                .pending_permissions
+                .get(request_id)
+                .ok_or_else(|| format!("Permission request not found: {request_id}"))?;
+            if pending.run_id != run_id {
+                return Err(format!(
+                    "Permission request {request_id} does not belong to run {run_id}"
+                ));
+            }
+            let outcome =
+                pick_permission_outcome(&pending.options, approved, false).ok_or_else(|| {
+                    format!(
+                        "{} did not offer a single-use approval option for this request",
+                        self.profile.display_name
+                    )
+                })?;
+            st.pending_permissions.remove(request_id);
+            outcome
+        };
 
-        let outcome = pick_permission_outcome(&pending.options, approved);
         self.connector
             .respond_permission(request_id, outcome)
             .map_err(|e| format_acp_error(&self.profile, "permission response", e))
     }
 
     /// Updates permission mode on an active session.
+    /// Commits local `auto_approve` only after the remote mode change succeeds.
     pub async fn set_permission_mode(&self, run_id: &str, mode: &str) -> Result<(), String> {
         let (acp_mode, auto_approve) = self.profile.map_permission_mode(Some(mode));
         let session_id = {
-            let mut st = self.state.lock().await;
-            let active = st
-                .run_to_session
-                .get_mut(run_id)
-                .ok_or_else(|| "Run not found".to_string())?;
-            active.auto_approve = auto_approve;
-            active.session_id.clone()
+            let st = self.state.lock().await;
+            st.run_to_session
+                .get(run_id)
+                .map(|r| r.session_id.clone())
+                .ok_or_else(|| "Run not found".to_string())?
         };
 
         tokio::time::timeout(
             Duration::from_secs(10),
             self.connector
-                .set_session_mode(SetSessionModeRequest::new(session_id, acp_mode)),
+                .set_session_mode(SetSessionModeRequest::new(session_id.clone(), acp_mode)),
         )
         .await
         .map_err(|_| format!("{} session/set_mode timed out", self.profile.display_name))?
         .map_err(|e| format_acp_error(&self.profile, "session/set_mode", e))?;
+
+        let mut st = self.state.lock().await;
+        if let Some(active) = st.run_to_session.get_mut(run_id) {
+            if active.session_id == session_id {
+                active.auto_approve = auto_approve;
+            }
+        }
         Ok(())
     }
 
-    /// Lists sessions for `folder_path` with client-side path normalization &
-    /// filtering (handles servers that ignore `cwd` filtering or emit URI-style
-    /// `/C:/...` Windows paths).
+    /// Lists sessions for `folder_path` with client-side path normalization,
+    /// cursor pagination, and filtering (handles servers that ignore `cwd`
+    /// filtering or emit URI-style `/C:/...` Windows paths).
     pub async fn list_folder_sessions(
         &self,
         folder_path: &str,
     ) -> Result<Vec<SessionInfo>, String> {
-        let req = ListSessionsRequest::new().cwd(std::path::PathBuf::from(folder_path));
-        let resp = tokio::time::timeout(Duration::from_secs(15), self.connector.list_sessions(req))
-            .await
-            .map_err(|_| format!("{} session/list timed out", self.profile.display_name))?
-            .map_err(|e| format_acp_error(&self.profile, "session/list", e))?;
-
+        const MAX_PAGES: usize = 20;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         let target = normalize_path_for_compare(folder_path);
-        let mut matched: Vec<(String, SessionInfo)> = resp
-            .sessions
-            .into_iter()
-            .filter(|s| normalize_path_for_compare(&s.cwd.to_string_lossy()) == target)
-            .map(|s| {
+        let mut cursor: Option<String> = None;
+        let mut seen_cursors: HashSet<String> = HashSet::new();
+        let mut seen_sessions: HashSet<String> = HashSet::new();
+        let mut matched: Vec<(String, SessionInfo)> = Vec::new();
+
+        for _ in 0..MAX_PAGES {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(format!(
+                    "{} session/list timed out",
+                    self.profile.display_name
+                ));
+            }
+            let mut req = ListSessionsRequest::new().cwd(std::path::PathBuf::from(folder_path));
+            if let Some(c) = cursor.take() {
+                req = req.cursor(c);
+            }
+            let resp = tokio::time::timeout(remaining, self.connector.list_sessions(req))
+                .await
+                .map_err(|_| format!("{} session/list timed out", self.profile.display_name))?
+                .map_err(|e| format_acp_error(&self.profile, "session/list", e))?;
+
+            for s in resp.sessions {
+                if normalize_path_for_compare(&s.cwd.to_string_lossy()) != target {
+                    continue;
+                }
+                let sid = s.session_id.0.to_string();
+                if !seen_sessions.insert(sid.clone()) {
+                    continue;
+                }
                 let updated = s.updated_at.unwrap_or_default();
                 let title = s
                     .title
                     .map(|t| t.trim().to_string())
                     .filter(|t| !t.is_empty());
-                (
+                matched.push((
                     updated,
                     SessionInfo {
-                        session_id: s.session_id.0.to_string(),
+                        session_id: sid,
                         first_prompt: title,
                     },
-                )
-            })
-            .collect();
+                ));
+            }
+
+            match resp.next_cursor {
+                Some(next) if !next.is_empty() && seen_cursors.insert(next.clone()) => {
+                    cursor = Some(next);
+                }
+                _ => break,
+            }
+        }
 
         // Most recently updated first (ISO-8601 strings sort chronologically)
         matched.sort_by(|a, b| b.0.cmp(&a.0));
@@ -535,6 +765,9 @@ impl AcpRuntime {
         folder_path: &str,
         session_id: &str,
     ) -> Result<Vec<HistoryMessage>, String> {
+        let op_lock = get_session_op_lock(&self.session_ops, session_id).await;
+        let _session_guard = op_lock.lock().await;
+
         let req = LoadSessionRequest::new(SessionId::new(session_id), folder_path);
         let (_resp, updates) =
             tokio::time::timeout(Duration::from_secs(20), self.connector.load_session(req))
@@ -544,8 +777,8 @@ impl AcpRuntime {
 
         let history = history_from_session_updates(&updates);
 
-        // Close before returning (not in a detached task) so a rapid follow-up
-        // `session/resume` on the same session can never race with a late close.
+        // Close before returning (and under the per-session lock) so a rapid
+        // follow-up `session/resume` on the same session can never race.
         let is_live = self
             .state
             .lock()
@@ -553,12 +786,7 @@ impl AcpRuntime {
             .session_to_run
             .contains_key(session_id);
         if !is_live {
-            let _ = tokio::time::timeout(
-                Duration::from_secs(3),
-                self.connector
-                    .close_session(CloseSessionRequest::new(session_id.to_string())),
-            )
-            .await;
+            self.close_session_best_effort(session_id).await;
         }
 
         Ok(history)
@@ -576,56 +804,88 @@ impl AcpRuntime {
 }
 
 /// Picks the appropriate ACP `RequestPermissionOutcome` by option `kind`.
+///
+/// Interactive single-request approval (`allow_broad_fallback == false`) only
+/// selects `AllowOnce` and returns `None` rather than silently broadening to
+/// `AllowAlways`. Denials select `RejectOnce` or fall back to `Cancelled`
+/// (never silently remembering `RejectAlways`).
 pub fn pick_permission_outcome(
     options: &[PermissionOption],
     approved: bool,
-) -> RequestPermissionOutcome {
-    let preferred_kinds = if approved {
-        [
-            PermissionOptionKind::AllowOnce,
-            PermissionOptionKind::AllowAlways,
-        ]
-    } else {
-        [
-            PermissionOptionKind::RejectOnce,
-            PermissionOptionKind::RejectAlways,
-        ]
-    };
-
-    for kind in preferred_kinds {
-        if let Some(opt) = options.iter().find(|o| o.kind == kind) {
-            return RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
-                opt.option_id.clone(),
+    allow_broad_fallback: bool,
+) -> Option<RequestPermissionOutcome> {
+    if approved {
+        if let Some(opt) = options
+            .iter()
+            .find(|o| o.kind == PermissionOptionKind::AllowOnce)
+        {
+            return Some(RequestPermissionOutcome::Selected(
+                SelectedPermissionOutcome::new(opt.option_id.clone()),
             ));
         }
+        if allow_broad_fallback {
+            if let Some(opt) = options
+                .iter()
+                .find(|o| o.kind == PermissionOptionKind::AllowAlways)
+            {
+                return Some(RequestPermissionOutcome::Selected(
+                    SelectedPermissionOutcome::new(opt.option_id.clone()),
+                ));
+            }
+        }
+        None
+    } else if let Some(opt) = options
+        .iter()
+        .find(|o| o.kind == PermissionOptionKind::RejectOnce)
+    {
+        Some(RequestPermissionOutcome::Selected(
+            SelectedPermissionOutcome::new(opt.option_id.clone()),
+        ))
+    } else {
+        Some(RequestPermissionOutcome::Cancelled)
     }
-    RequestPermissionOutcome::Cancelled
 }
 
 /// Normalizes local paths so Windows paths like `C:\Users\example\repo` and
-/// URI-style `/C:/Users/example/repo` compare equal cleanly across platforms.
+/// URI-style `/C:/Users/example/repo` compare equal cleanly while preserving
+/// native Unix path characters (including literal backslashes).
 pub fn normalize_path_for_compare(raw: &str) -> String {
-    let mut s = raw.trim().replace('\\', "/");
-    // Strip leading `/` before a Windows drive letter (e.g. `/C:/Users/...` -> `C:/Users/...`)
-    let bytes = s.as_bytes();
-    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
-        s.remove(0);
-    }
-    while s.len() > 1 && s.ends_with('/') {
-        // Keep drive root like `C:/` intact
-        let b = s.as_bytes();
-        if b.len() == 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/' {
-            break;
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    let is_windows_drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    let is_uri_windows_drive =
+        bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':';
+
+    if is_windows_drive || is_uri_windows_drive {
+        let mut s = trimmed.replace('\\', "/");
+        if is_uri_windows_drive {
+            s.remove(0);
         }
-        s.pop();
-    }
-    // Windows drive paths are case-insensitive
-    let b = s.as_bytes();
-    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        // Keep drive root like `C:/` intact while stripping trailing slashes
+        while s.len() > 3 && s.ends_with('/') {
+            s.pop();
+        }
         s.to_lowercase()
     } else {
+        let mut s = trimmed.to_string();
+        while s.len() > 1 && s.ends_with('/') {
+            s.pop();
+        }
         s
     }
+}
+
+fn emit_cancelled_startup(app: &AppHandle, run_id: &str) {
+    emit_agent_event(
+        app,
+        run_id,
+        &DriverEvent::Exit {
+            is_error: false,
+            cost_usd: None,
+            error: None,
+            is_final: true,
+        },
+    );
 }
 
 fn format_acp_error(profile: &AcpAgentProfile, op: &str, err: AcpError) -> String {
@@ -739,6 +999,13 @@ mod tests {
             normalize_path_for_compare("/Users/alice/projects/demo/"),
             "/Users/alice/projects/demo"
         );
+        // Unix paths preserve literal backslashes
+        assert_ne!(
+            normalize_path_for_compare(r"/tmp/work\notes"),
+            normalize_path_for_compare("/tmp/work/notes")
+        );
+        assert_eq!(normalize_path_for_compare(r"C:\"), "c:/");
+        assert_eq!(normalize_path_for_compare("/C:/"), "c:/");
     }
 
     #[test]
@@ -766,16 +1033,29 @@ mod tests {
             PermissionOption::new("deny", "Deny", PermissionOptionKind::RejectOnce),
         ];
         assert!(matches!(
-            pick_permission_outcome(&options, true),
-            RequestPermissionOutcome::Selected(s) if s.option_id.0.as_ref() == "allow"
+            pick_permission_outcome(&options, true, false),
+            Some(RequestPermissionOutcome::Selected(s)) if s.option_id.0.as_ref() == "allow"
         ));
         assert!(matches!(
-            pick_permission_outcome(&options, false),
-            RequestPermissionOutcome::Selected(s) if s.option_id.0.as_ref() == "deny"
+            pick_permission_outcome(&options, false, false),
+            Some(RequestPermissionOutcome::Selected(s)) if s.option_id.0.as_ref() == "deny"
         ));
+
+        // Interactive approval must NOT silently broaden AllowOnce -> AllowAlways
+        let always_only = vec![
+            PermissionOption::new("always", "Always", PermissionOptionKind::AllowAlways),
+            PermissionOption::new("never", "Never", PermissionOptionKind::RejectAlways),
+        ];
+        assert!(pick_permission_outcome(&always_only, true, false).is_none());
+        // Auto mode explicitly opts in to AllowAlways fallback
         assert!(matches!(
-            pick_permission_outcome(&[], true),
-            RequestPermissionOutcome::Cancelled
+            pick_permission_outcome(&always_only, true, true),
+            Some(RequestPermissionOutcome::Selected(s)) if s.option_id.0.as_ref() == "always"
+        ));
+        // Interactive denial falls back to Cancelled instead of silently remembering RejectAlways
+        assert!(matches!(
+            pick_permission_outcome(&always_only, false, false),
+            Some(RequestPermissionOutcome::Cancelled)
         ));
     }
 }

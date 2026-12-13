@@ -216,6 +216,9 @@ async function init() {
 }
 
 function registerRun(agentId: string, runId: string) {
+  // Invalidate any in-flight history preview so a late reply cannot overwrite
+  // or clear the live run's messages.
+  historyLoadTokens.delete(agentId);
   runOwner.set(runId, agentId);
   const slice = getSlice(agentId);
   slice.activeRunId = runId;

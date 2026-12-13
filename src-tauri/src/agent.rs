@@ -960,6 +960,9 @@ pub struct AgentManager {
     pub acp_runtimes: HashMap<String, std::sync::Arc<crate::acp::AcpRuntime>>,
     /// Per-agent startup locks serializing concurrent ACP cold starts.
     acp_starting: HashMap<String, std::sync::Arc<Mutex<()>>>,
+    /// ACP run IDs awaiting `ensure_acp_runtime` before handing off to `AcpRuntime::start_session`.
+    /// Value is `true` once Stop / `kill_agent_run` requested cancellation during cold start.
+    starting_acp_runs: HashMap<String, bool>,
     /// PATH captured from the user's login+interactive shell at startup.
     /// Used to ensure `claude` is findable even in packaged .app bundles
     /// that inherit only launchd's minimal PATH.
@@ -974,6 +977,7 @@ impl Default for AgentManager {
             codex_starting: std::sync::Arc::new(Mutex::new(())),
             acp_runtimes: HashMap::new(),
             acp_starting: HashMap::new(),
+            starting_acp_runs: HashMap::new(),
             shell_path: None,
         }
     }
@@ -1277,11 +1281,34 @@ pub async fn start_agent_session(
 ) -> Result<String, String> {
     // ── Native ACP CLIs: reuse the per-agent persistent ACP runtime ──
     if let Some(profile) = crate::acp::acp_profile(&params.agent_type) {
-        let rt = ensure_acp_runtime(&app, profile).await?;
         let run_id = params
             .run_id
             .clone()
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        {
+            let state = app.state::<AgentManagerState>();
+            let mut mgr = state.0.lock().await;
+            mgr.starting_acp_runs.insert(run_id.clone(), false);
+        }
+        let rt = match ensure_acp_runtime(&app, profile).await {
+            Ok(rt) => rt,
+            Err(e) => {
+                let state = app.state::<AgentManagerState>();
+                state.0.lock().await.starting_acp_runs.remove(&run_id);
+                return Err(e);
+            }
+        };
+        // Register in `rt` before clearing `starting_acp_runs` so Stop/`kill_run`
+        // cannot miss the run during the handoff window.
+        rt.begin_starting(&run_id, false).await;
+        let cancelled_during_spawn = {
+            let state = app.state::<AgentManagerState>();
+            let mut mgr = state.0.lock().await;
+            mgr.starting_acp_runs.remove(&run_id).unwrap_or(false)
+        };
+        if cancelled_during_spawn {
+            rt.begin_starting(&run_id, true).await;
+        }
         rt.start_session(
             app.clone(),
             run_id.clone(),
@@ -2360,6 +2387,17 @@ pub async fn send_agent_message(
     run_id: String,
     content: String,
 ) -> Result<(), String> {
+    {
+        let state = app.state::<AgentManagerState>();
+        let mut mgr = state.0.lock().await;
+        if let Some(cancelled) = mgr.starting_acp_runs.get_mut(&run_id) {
+            if content == "\x03" {
+                *cancelled = true;
+                return Ok(());
+            }
+            return Err("Session is still starting".to_string());
+        }
+    }
     match resolve_run(&app, &run_id).await.ok_or("Run not found")? {
         ResolvedRun::Native { driver, stdin_tx, session_id } => {
             let line = {
@@ -2412,6 +2450,10 @@ pub async fn kill_agent_run(app: AppHandle, run_id: String) -> Result<(), String
                 return Ok(());
             }
         }
+        if let Some(cancelled) = mgr.starting_acp_runs.get_mut(&run_id) {
+            *cancelled = true;
+            return Ok(());
+        }
         mgr.acp_runtimes.values().cloned().collect::<Vec<_>>()
     };
     for rt in acp_runtimes {
@@ -2440,7 +2482,7 @@ pub async fn respond_agent_permission(
                 .ok_or("Driver does not support permission responses")?;
             stdin_tx.send(line).await.map_err(|e| e.to_string())
         }
-        ResolvedRun::Acp(rt) => rt.respond_permission(&request_id, approved).await,
+        ResolvedRun::Acp(rt) => rt.respond_permission(&run_id, &request_id, approved).await,
     }
 }
 

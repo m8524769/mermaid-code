@@ -94,13 +94,15 @@ pub enum AcpEvent {
 }
 
 type PermissionMap = Arc<Mutex<HashMap<String, v1::Responder<RequestPermissionResponse>>>>;
-type LoadBufferMap = Arc<Mutex<HashMap<String, Vec<SessionUpdate>>>>;
+type LoadBufferMap = Arc<Mutex<HashMap<String, (u64, Vec<SessionUpdate>)>>>;
 
 /// Guard that ensures a `load_buffers` entry is cleaned up if the future is
-/// dropped before the `session/load` callback completes.
+/// dropped before the `session/load` callback completes, without touching a
+/// newer retry's entry for the same session.
 struct LoadBufferGuard {
     buffers: LoadBufferMap,
     session_key: String,
+    load_id: u64,
     active: bool,
 }
 
@@ -114,7 +116,9 @@ impl Drop for LoadBufferGuard {
     fn drop(&mut self) {
         if self.active {
             if let Ok(mut map) = self.buffers.lock() {
-                map.remove(&self.session_key);
+                if map.get(&self.session_key).map(|(id, _)| *id) == Some(self.load_id) {
+                    map.remove(&self.session_key);
+                }
             }
         }
     }
@@ -128,6 +132,7 @@ pub struct AcpConnector {
     event_tx: mpsc::UnboundedSender<AcpEvent>,
     permissions: PermissionMap,
     load_buffers: LoadBufferMap,
+    next_load_id: AtomicU64,
     shutdown_tx: Option<oneshot::Sender<()>>,
 }
 
@@ -180,7 +185,8 @@ impl AcpConnector {
                         // ordering barrier.
                         let buffered = {
                             let mut map = notif_buffers.lock().unwrap();
-                            if let Some(buf) = map.get_mut(notification.session_id.0.as_ref()) {
+                            if let Some((_, buf)) = map.get_mut(notification.session_id.0.as_ref())
+                            {
                                 buf.push(notification.update.clone());
                                 true
                             } else {
@@ -245,6 +251,7 @@ impl AcpConnector {
                 event_tx,
                 permissions,
                 load_buffers,
+                next_load_id: AtomicU64::new(1),
                 shutdown_tx: Some(shutdown_tx),
             },
             event_rx,
@@ -299,6 +306,7 @@ impl AcpConnector {
         request: LoadSessionRequest,
     ) -> Result<(LoadSessionResponse, Vec<SessionUpdate>), AcpError> {
         let session_key = request.session_id.0.to_string();
+        let load_id = self.next_load_id.fetch_add(1, Ordering::Relaxed);
         {
             let mut map = self.load_buffers.lock().unwrap();
             if map.contains_key(&session_key) {
@@ -306,12 +314,13 @@ impl AcpConnector {
                     "session/load already in flight for session {session_key}"
                 )));
             }
-            map.insert(session_key.clone(), Vec::new());
+            map.insert(session_key.clone(), (load_id, Vec::new()));
         }
 
         let mut guard = LoadBufferGuard {
             buffers: Arc::clone(&self.load_buffers),
             session_key: session_key.clone(),
+            load_id,
             active: true,
         };
 
@@ -325,7 +334,13 @@ impl AcpConnector {
             .on_receiving_result(async move |result| {
                 let replayed = {
                     let mut map = buffers.lock().unwrap();
-                    map.remove(&key_for_cb).unwrap_or_default()
+                    if map.get(&key_for_cb).map(|(id, _)| *id) == Some(load_id) {
+                        map.remove(&key_for_cb)
+                            .map(|(_, buf)| buf)
+                            .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    }
                 };
                 let outcome = result.map(|resp| (resp, replayed)).map_err(AcpError::from);
                 let _ = done_tx.send(outcome);
@@ -973,6 +988,89 @@ mod tests {
             .close_session(CloseSessionRequest::new(sid))
             .await
             .unwrap();
+
+        drop(connector);
+        let _ = mock_agent.await;
+    }
+
+    #[tokio::test]
+    async fn timed_out_load_does_not_drain_retry_buffer() {
+        let (client_write, agent_read) = tokio::io::duplex(64 * 1024);
+        let (agent_write, client_read) = tokio::io::duplex(64 * 1024);
+
+        let mock_agent = tokio::spawn(async move {
+            let mut lines = BufReader::new(agent_read).lines();
+            let mut out = agent_write;
+
+            async fn send(out: &mut tokio::io::DuplexStream, msg: &str) {
+                let compact: serde_json::Value = serde_json::from_str(msg).unwrap();
+                let line = format!("{}\n", serde_json::to_string(&compact).unwrap());
+                out.write_all(line.as_bytes()).await.unwrap();
+                out.flush().await.unwrap();
+            }
+
+            let mut first_load_id: Option<serde_json::Value> = None;
+
+            while let Ok(Some(line)) = lines.next_line().await {
+                let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let method = v["method"].as_str().unwrap_or("");
+                let id = v["id"].clone();
+
+                if method == "session/load" {
+                    if first_load_id.is_none() {
+                        // Hold the first load's response until the client times out and retries.
+                        first_load_id = Some(id);
+                    } else {
+                        // Deliver the stale first response BEFORE the second load's replay!
+                        let stale_id = first_load_id.take().unwrap();
+                        let stale_resp = serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": stale_id,
+                            "result": serde_json::from_str::<serde_json::Value>(AGY_NEW_SESSION_RESULT).unwrap()
+                        });
+                        send(&mut out, &stale_resp.to_string()).await;
+
+                        let replay = serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": serde_json::from_str::<serde_json::Value>(AGY_UPDATE_USER_CHUNK).unwrap()
+                        });
+                        send(&mut out, &replay.to_string()).await;
+
+                        let second_resp = serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": serde_json::from_str::<serde_json::Value>(AGY_NEW_SESSION_RESULT).unwrap()
+                        });
+                        send(&mut out, &second_resp.to_string()).await;
+                    }
+                }
+            }
+        });
+
+        let (connector, _events) = AcpConnector::connect_streams(client_write, client_read)
+            .await
+            .unwrap();
+        let sid = SessionId::new(SAMPLE_SESSION_ID);
+
+        // First load times out; LoadBufferGuard cleans up its own entry.
+        let first = tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            connector.load_session(LoadSessionRequest::new(sid.clone(), "/tmp/demo")),
+        )
+        .await;
+        assert!(first.is_err());
+
+        // Second load must NOT have its replay buffer drained by the stale first response.
+        let (_resp, replayed) = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            connector.load_session(LoadSessionRequest::new(sid, "/tmp/demo")),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(replayed.len(), 1);
+        assert!(matches!(replayed[0], SessionUpdate::UserMessageChunk(_)));
 
         drop(connector);
         let _ = mock_agent.await;

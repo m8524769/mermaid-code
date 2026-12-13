@@ -4,11 +4,11 @@
 //! This is the only module that depends on both `agent_client_protocol::v1::schema`
 //! and `crate::agent`. `acp::connector` remains completely protocol-pure.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use agent_client_protocol::v1::schema::{
-    ContentBlock, ContentChunk, PromptResponse, SessionUpdate, ToolCall, ToolCallContent,
-    ToolCallStatus, ToolCallUpdate, ToolKind, UsageUpdate,
+    ContentBlock, ContentChunk, PromptResponse, SessionUpdate, StopReason, ToolCall,
+    ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolKind, UsageUpdate,
 };
 use serde_json::Value;
 
@@ -19,6 +19,8 @@ use crate::agent::{DriverEvent, HistoryMessage};
 #[derive(Default)]
 pub struct AcpSessionMapper {
     current_msg_id: Option<String>,
+    current_wire_msg_id: Option<String>,
+    wire_id_segments: HashMap<String, u32>,
     current_text: String,
     current_thinking: String,
     msg_seq: u64,
@@ -135,10 +137,15 @@ impl AcpSessionMapper {
                 });
             }
         }
+        let (is_error, error) = if response.stop_reason == StopReason::Refusal {
+            (true, Some("Request was refused by the agent.".to_string()))
+        } else {
+            (false, None)
+        };
         events.push(DriverEvent::Exit {
-            is_error: false,
+            is_error,
             cost_usd: None,
-            error: None,
+            error,
             // Persistent ACP process stays alive for follow-up turns.
             is_final: false,
         });
@@ -160,22 +167,38 @@ impl AcpSessionMapper {
 
     fn ensure_message_id(&mut self, chunk: &ContentChunk, events: &mut Vec<DriverEvent>) -> String {
         if let Some(mid) = chunk.message_id.as_ref().map(|m| m.0.as_ref()) {
-            if self.current_msg_id.as_deref() != Some(mid) {
-                self.flush_message(events);
-                self.current_msg_id = Some(mid.to_string());
+            if self.current_wire_msg_id.as_deref() == Some(mid) {
+                if let Some(existing) = self.current_msg_id.as_ref() {
+                    return existing.clone();
+                }
             }
-            mid.to_string()
+            self.flush_message(events);
+            let seg = self
+                .wire_id_segments
+                .entry(mid.to_string())
+                .and_modify(|c| *c += 1)
+                .or_insert(1);
+            let row_id = if *seg == 1 {
+                mid.to_string()
+            } else {
+                format!("{mid}#{seg}")
+            };
+            self.current_wire_msg_id = Some(mid.to_string());
+            self.current_msg_id = Some(row_id.clone());
+            row_id
         } else if let Some(existing) = self.current_msg_id.as_ref() {
             existing.clone()
         } else {
             self.msg_seq += 1;
             let id = format!("acp-msg-{}", self.msg_seq);
+            self.current_wire_msg_id = None;
             self.current_msg_id = Some(id.clone());
             id
         }
     }
 
     fn flush_message(&mut self, events: &mut Vec<DriverEvent>) {
+        self.current_wire_msg_id = None;
         if let Some(id) = self.current_msg_id.take() {
             let text = std::mem::take(&mut self.current_text);
             let thinking = std::mem::take(&mut self.current_thinking);
@@ -347,9 +370,9 @@ fn push_history_tool_call(
     }
     // `agy acp`'s `session/load` replays a single terminal `tool_call` carrying
     // both `status: completed|failed` and its `content`/`rawOutput` inline.
-    if (is_terminal_tool_status(tc.status) || !tc.content.is_empty() || tc.raw_output.is_some())
-        && seen_results.insert(id.clone())
-    {
+    // Only record a result for terminal statuses so partial `in_progress`
+    // output cannot suppress a later `failed`/`completed` `tool_call_update`.
+    if is_terminal_tool_status(tc.status) && seen_results.insert(id.clone()) {
         let content = extract_tool_result_text(&tc.content, tc.raw_output.as_ref());
         messages.push(HistoryMessage {
             role: "tool_result".into(),
@@ -469,7 +492,12 @@ fn normalize_tool_input(title: &str, raw_input: Option<&Value>) -> Value {
     });
 
     if !has_label_key && !title.is_empty() {
-        obj.insert("title".to_string(), Value::String(title.to_string()));
+        for fallback_key in ["title", "description"] {
+            if !obj.contains_key(fallback_key) {
+                obj.insert(fallback_key.to_string(), Value::String(title.to_string()));
+                break;
+            }
+        }
     }
     Value::Object(obj)
 }
@@ -641,5 +669,95 @@ mod tests {
         assert!(!history[2].is_error);
         assert_eq!(history[3].role, "assistant");
         assert_eq!(history[3].text, "Done");
+    }
+
+    #[test]
+    fn splits_same_message_id_across_tool_calls_without_overwriting() {
+        let mut mapper = AcpSessionMapper::new();
+        let before: SessionNotification = serde_json::from_str(
+            r#"{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Before tool"},"messageId":"m-1"}}"#,
+        )
+        .unwrap();
+        let tool: SessionNotification = serde_json::from_str(
+            r#"{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"c1","status":"in_progress","kind":"execute","title":"ls"}}"#,
+        )
+        .unwrap();
+        let after: SessionNotification = serde_json::from_str(
+            r#"{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After tool"},"messageId":"m-1"}}"#,
+        )
+        .unwrap();
+
+        let ev_before = mapper.handle_update(before.update);
+        assert!(
+            matches!(&ev_before[0], DriverEvent::Message { id, text, .. } if id == "m-1" && text == "Before tool")
+        );
+        let _ = mapper.handle_update(tool.update);
+        let ev_after = mapper.handle_update(after.update);
+        assert!(
+            matches!(&ev_after[0], DriverEvent::Message { id, text, .. } if id == "m-1#2" && text == "After tool")
+        );
+    }
+
+    #[test]
+    fn reports_refusal_as_error_and_cancelled_as_non_error() {
+        let mut mapper = AcpSessionMapper::new();
+        let refusal: PromptResponse = serde_json::from_str(r#"{"stopReason":"refusal"}"#).unwrap();
+        let ev_refusal = mapper.finish_turn(&refusal);
+        assert!(matches!(
+            &ev_refusal[0],
+            DriverEvent::Exit {
+                is_error: true,
+                error: Some(_),
+                is_final: false,
+                ..
+            }
+        ));
+
+        let cancelled: PromptResponse =
+            serde_json::from_str(r#"{"stopReason":"cancelled"}"#).unwrap();
+        let ev_cancel = mapper.finish_turn(&cancelled);
+        assert!(matches!(
+            &ev_cancel[0],
+            DriverEvent::Exit {
+                is_error: false,
+                error: None,
+                is_final: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn partial_in_progress_replay_does_not_suppress_terminal_failure() {
+        let raw_updates = [
+            r#"{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"call_1","status":"in_progress","kind":"execute","title":"run","content":[{"type":"content","content":{"type":"text","text":"partial"}}]}}"#,
+            r#"{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"failed","content":[{"type":"content","content":{"type":"text","text":"boom"}}]}}"#,
+        ];
+        let updates: Vec<SessionUpdate> = raw_updates
+            .iter()
+            .map(|s| {
+                serde_json::from_str::<SessionNotification>(s)
+                    .unwrap()
+                    .update
+            })
+            .collect();
+
+        let history = history_from_session_updates(&updates);
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].role, "tool_use");
+        assert_eq!(history[1].role, "tool_result");
+        assert_eq!(history[1].text, "boom");
+        assert!(history[1].is_error);
+    }
+
+    #[test]
+    fn normalize_tool_input_preserves_existing_structured_title() {
+        let raw = serde_json::json!({"title": {"nested": 123}, "count": 2});
+        let normalized = normalize_tool_input("Display Title", Some(&raw));
+        assert_eq!(normalized["title"], serde_json::json!({"nested": 123}));
+        assert_eq!(
+            normalized["description"],
+            serde_json::json!("Display Title")
+        );
     }
 }
