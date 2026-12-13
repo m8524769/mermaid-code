@@ -140,7 +140,7 @@
       void notifyDownload(dir, target);
     } catch (error) {
       console.error('[Actions] export failed', error);
-      toast.error(m.actions_download_failed({ name: filename }));
+      toast.error(m.actions_export_save_failed({ name: filename }));
     }
   };
 
@@ -232,7 +232,7 @@
 
   const notifyDownload = async (dir: string, filePath: string) => {
     const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
-    toast(m.downloaded_to({ dir }), {
+    toast(m.exported_to({ dir }), {
       duration: 6000,
       action: { label: m.toast_view(), onClick: () => void revealItemInDir(filePath) }
     });
@@ -331,7 +331,7 @@
         bind:value={imageSize} />
     </div>
     <div class="flex w-full items-center gap-2 whitespace-nowrap">
-      <span class="shrink-0">{m.actions_download_to()}</span>
+      <span class="shrink-0">{m.actions_export_to()}</span>
       <Button
         variant="outline"
         class="h-9 min-w-0 flex-grow justify-start gap-1 bg-transparent px-2 font-normal shadow-none hover:bg-primary/80 hover:text-primary-foreground [&_svg]:size-4"
