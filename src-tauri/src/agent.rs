@@ -465,18 +465,29 @@ impl CodexDriver {
         self.active_run_id = Some(run_id.to_string());
         let start_id = self.take_id();
         self.start_id = Some(start_id);
-        let (policy, sandbox) = self.policy_and_sandbox();
+        let (policy, sandbox, reviewer) = self.permission_settings();
         let msg = if let Some(rid) = resume_id {
             serde_json::json!({
                 "id": start_id,
                 "method": "thread/resume",
-                "params": { "threadId": rid, "cwd": cwd, "approvalPolicy": policy, "sandbox": sandbox }
+                "params": {
+                    "threadId": rid,
+                    "cwd": cwd,
+                    "approvalPolicy": policy,
+                    "approvalsReviewer": reviewer,
+                    "sandbox": sandbox
+                }
             })
         } else {
             serde_json::json!({
                 "id": start_id,
                 "method": "thread/start",
-                "params": { "cwd": cwd, "approvalPolicy": policy, "sandbox": sandbox }
+                "params": {
+                    "cwd": cwd,
+                    "approvalPolicy": policy,
+                    "approvalsReviewer": reviewer,
+                    "sandbox": sandbox
+                }
             })
         };
         Some(msg.to_string())
@@ -513,19 +524,18 @@ impl CodexDriver {
         self.pending_run_id = None;
     }
 
-    /// Map the UI permission mode to codex (approvalPolicy, sandbox). Both are
-    /// kebab-case strings on the request side. Aligned with codex's runtime
-    /// approval modes:
-    /// - manual  → untrusted   + read-only      (ask before every action)
-    /// - auto    → on-request  + workspace-write (auto in workspace, ask for outside/network)
-    /// - acceptEdits → untrusted + workspace-write (edit workspace freely, ask for the rest)
-    /// - plan    → on-request  + read-only       (read-only exploration)
-    fn policy_and_sandbox(&self) -> (&'static str, &'static str) {
+    /// Map the UI permission mode to codex (approvalPolicy, sandbox, approvalsReviewer).
+    /// Uses `on-request` throughout (`untrusted` is retired in Codex):
+    /// - manual      → on-request + read-only       + user        (read-only sandbox, ask before edits/writes)
+    /// - acceptEdits → on-request + workspace-write + user        (Codex "Ask for approval": edit workspace, ask outside/network)
+    /// - plan        → on-request + read-only       + user        (read-only exploration)
+    /// - auto        → on-request + workspace-write + auto_review (Codex "Approve for me" / Auto-review)
+    fn permission_settings(&self) -> (&'static str, &'static str, &'static str) {
         match self.permission_mode.as_deref() {
-            Some("auto") => ("on-request", "workspace-write"),
-            Some("acceptEdits") => ("untrusted", "workspace-write"),
-            Some("plan") => ("on-request", "read-only"),
-            _ => ("untrusted", "read-only"),
+            Some("auto") => ("on-request", "workspace-write", "auto_review"),
+            Some("acceptEdits") => ("on-request", "workspace-write", "user"),
+            Some("plan") => ("on-request", "read-only", "user"),
+            _ => ("on-request", "read-only", "user"),
         }
     }
 
@@ -877,11 +887,11 @@ impl AgentDriver for CodexDriver {
         let tid = self.active_thread_id.as_ref()?;
         // sandboxPolicy is an object (tagged union) on thread/settings/update,
         // unlike the kebab string used on thread/start.
-        let (approval_policy, sandbox_policy) = match mode {
-            "auto"         => ("on-request", serde_json::json!({ "type": "workspaceWrite" })),
-            "acceptEdits"  => ("untrusted",  serde_json::json!({ "type": "workspaceWrite" })),
-            "plan"         => ("on-request", serde_json::json!({ "type": "readOnly" })),
-            _              => ("untrusted",  serde_json::json!({ "type": "readOnly" })),
+        let (approval_policy, sandbox_policy, approvals_reviewer) = match mode {
+            "auto"         => ("on-request", serde_json::json!({ "type": "workspaceWrite" }), "auto_review"),
+            "acceptEdits"  => ("on-request", serde_json::json!({ "type": "workspaceWrite" }), "user"),
+            "plan"         => ("on-request", serde_json::json!({ "type": "readOnly" }),       "user"),
+            _              => ("on-request", serde_json::json!({ "type": "readOnly" }),       "user"),
         };
         Some(
             serde_json::json!({
@@ -890,6 +900,7 @@ impl AgentDriver for CodexDriver {
                 "params": {
                     "threadId": tid,
                     "approvalPolicy": approval_policy,
+                    "approvalsReviewer": approvals_reviewer,
                     "sandboxPolicy": sandbox_policy
                 }
             })
