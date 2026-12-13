@@ -956,6 +956,10 @@ pub struct AgentManager {
     /// processes — the loser's handle would get dropped, and its read-loop
     /// cleanup would then wipe `codex = None`, breaking the survivor.
     codex_starting: std::sync::Arc<Mutex<()>>,
+    /// Persistent ACP runtimes keyed by `agent_type`.
+    pub acp_runtimes: HashMap<String, std::sync::Arc<crate::acp::AcpRuntime>>,
+    /// Per-agent startup locks serializing concurrent ACP cold starts.
+    acp_starting: HashMap<String, std::sync::Arc<Mutex<()>>>,
     /// PATH captured from the user's login+interactive shell at startup.
     /// Used to ensure `claude` is findable even in packaged .app bundles
     /// that inherit only launchd's minimal PATH.
@@ -968,28 +972,57 @@ impl Default for AgentManager {
             runs: HashMap::new(),
             codex: None,
             codex_starting: std::sync::Arc::new(Mutex::new(())),
+            acp_runtimes: HashMap::new(),
+            acp_starting: HashMap::new(),
             shell_path: None,
         }
     }
 }
 
-impl AgentManager {
-    /// Resolve (driver, stdin_tx, session_id) for a run_id — either a per-run
-    /// Claude process or the shared persistent Codex process.
-    fn resolve(
-        &self,
-        run_id: &str,
-    ) -> Option<(std::sync::Arc<Mutex<Box<dyn AgentDriver>>>, mpsc::Sender<String>, Option<String>)> {
-        if let Some(run) = self.runs.get(run_id) {
-            return Some((run.driver.clone(), run.stdin_tx.clone(), run.session_id.clone()));
+enum ResolvedRun {
+    /// Synchronous line-oriented native CLI driver (Claude Code, Codex).
+    Native {
+        driver: std::sync::Arc<Mutex<Box<dyn AgentDriver>>>,
+        stdin_tx: mpsc::Sender<String>,
+        session_id: Option<String>,
+    },
+    /// Async ACP client runtime (any native ACP CLI registered in `acp::acp_profile`).
+    Acp(std::sync::Arc<crate::acp::AcpRuntime>),
+}
+
+/// Resolve a `run_id` to either a native stdio driver or an ACP runtime.
+/// Releases the `AgentManagerState` lock before querying ACP runtimes.
+async fn resolve_run(app: &AppHandle, run_id: &str) -> Option<ResolvedRun> {
+    let acp_candidates = {
+        let state = app.state::<AgentManagerState>();
+        let mgr = state.0.lock().await;
+        if let Some(run) = mgr.runs.get(run_id) {
+            return Some(ResolvedRun::Native {
+                driver: run.driver.clone(),
+                stdin_tx: run.stdin_tx.clone(),
+                session_id: run.session_id.clone(),
+            });
         }
-        if let Some(codex) = &self.codex {
+        if let Some(codex) = &mgr.codex {
             if codex.run_ids.contains(run_id) {
-                return Some((codex.driver.clone(), codex.stdin_tx.clone(), None));
+                return Some(ResolvedRun::Native {
+                    driver: codex.driver.clone(),
+                    stdin_tx: codex.stdin_tx.clone(),
+                    session_id: None,
+                });
             }
         }
-        None
+        mgr.acp_runtimes
+            .values()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    for rt in acp_candidates {
+        if rt.owns_run(run_id).await {
+            return Some(ResolvedRun::Acp(rt));
+        }
     }
+    None
 }
 
 pub struct AgentManagerState(pub Mutex<AgentManager>);
@@ -1179,6 +1212,43 @@ async fn wait_codex_ready(app: &AppHandle) -> Result<(), String> {
     Err("Codex handshake timed out".into())
 }
 
+/// Ensure the persistent ACP runtime for `profile` exists and is initialized.
+/// Idempotent and serialized so concurrent cold-start callers share one process.
+async fn ensure_acp_runtime(
+    app: &AppHandle,
+    profile: crate::acp::AcpAgentProfile,
+) -> Result<std::sync::Arc<crate::acp::AcpRuntime>, String> {
+    let agent_key = profile.id;
+    let startup_lock = {
+        let state = app.state::<AgentManagerState>();
+        let mut mgr = state.0.lock().await;
+        mgr.acp_starting
+            .entry(agent_key.to_string())
+            .or_insert_with(|| std::sync::Arc::new(Mutex::new(())))
+            .clone()
+    };
+    let _startup_guard = startup_lock.lock().await;
+
+    {
+        let state = app.state::<AgentManagerState>();
+        let mgr = state.0.lock().await;
+        if let Some(rt) = mgr.acp_runtimes.get(agent_key) {
+            if rt.is_alive() {
+                return Ok(rt.clone());
+            }
+        }
+    }
+
+    let shell_path = wait_shell_path(app).await;
+    let rt = crate::acp::AcpRuntime::spawn(app.clone(), profile, shell_path).await?;
+    {
+        let state = app.state::<AgentManagerState>();
+        let mut mgr = state.0.lock().await;
+        mgr.acp_runtimes.insert(agent_key.to_string(), rt.clone());
+    }
+    Ok(rt)
+}
+
 #[derive(Deserialize)]
 pub struct StartAgentParams {
     pub prompt: String,
@@ -1205,6 +1275,25 @@ pub async fn start_agent_session(
     app: AppHandle,
     params: StartAgentParams,
 ) -> Result<String, String> {
+    // ── Native ACP CLIs: reuse the per-agent persistent ACP runtime ──
+    if let Some(profile) = crate::acp::acp_profile(&params.agent_type) {
+        let rt = ensure_acp_runtime(&app, profile).await?;
+        let run_id = params
+            .run_id
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        rt.start_session(
+            app.clone(),
+            run_id.clone(),
+            params.folder_path,
+            params.resume_session_id,
+            params.permission_mode,
+            params.prompt,
+        )
+        .await?;
+        return Ok(run_id);
+    }
+
     // ── Codex: reuse the persistent process (start/resume a thread on it) ──
     if params.agent_type == "codex" {
         ensure_codex_process(&app).await?;
@@ -1717,7 +1806,14 @@ pub async fn list_folder_sessions(
             }
             Ok(sessions)
         }
-        _ => Err(format!("Agent type '{agent_type}' does not support session listing")),
+        other => {
+            if let Some(profile) = crate::acp::acp_profile(other) {
+                let rt = ensure_acp_runtime(&app, profile).await?;
+                rt.list_folder_sessions(&folder_path).await
+            } else {
+                Err(format!("Agent type '{agent_type}' does not support session listing"))
+            }
+        }
     }
 }
 
@@ -2135,24 +2231,38 @@ pub async fn load_session_history(
             // thread as an empty history rather than an error.
             Ok(codex_history_from_turns(&result["thread"]["turns"]))
         }
-        _ => Err(format!("Agent type '{agent_type}' does not support session history")),
+        other => {
+            if let Some(profile) = crate::acp::acp_profile(other) {
+                validate_session_id(&session_id)?;
+                let rt = ensure_acp_runtime(&app, profile).await?;
+                rt.load_session_history(&folder_path, &session_id).await
+            } else {
+                Err(format!("Agent type '{agent_type}' does not support session history"))
+            }
+        }
     }
 }
 
-/// Warm up an agent when selected (Codex: start the persistent process).
+/// Warm up a persistent agent process when selected (Codex or any native ACP CLI).
 #[tauri::command]
 pub async fn ensure_agent_ready(app: AppHandle, agent_type: String) -> Result<(), String> {
     if agent_type == "codex" {
         ensure_codex_process(&app).await?;
+    } else if let Some(profile) = crate::acp::acp_profile(&agent_type) {
+        let _ = ensure_acp_runtime(&app, profile).await?;
     }
     Ok(())
 }
 
 #[tauri::command]
 pub async fn check_agent_cli(app: AppHandle, agent_type: String) -> bool {
-    let cmd_name = match agent_type.as_str() {        "claude-code" => "claude",
+    let cmd_name = match agent_type.as_str() {
+        "claude-code" => "claude",
         "codex" => "codex",
-        _ => return false,
+        other => match crate::acp::acp_profile(other) {
+            Some(profile) => profile.command,
+            None => return false,
+        },
     };
     #[cfg(target_os = "windows")]
     {
@@ -2250,55 +2360,62 @@ pub async fn send_agent_message(
     run_id: String,
     content: String,
 ) -> Result<(), String> {
-    let state = app.state::<AgentManagerState>();
-    let (driver, session_id, tx) = {
-        let mgr = state.0.lock().await;
-        let (driver, tx, session_id) = mgr.resolve(&run_id).ok_or("Run not found")?;
-        (driver, session_id, tx)
-    };
-    let line = {
-        let mut d = driver.lock().await;
-        if content == "\x03" {
-            d.build_interrupt().ok_or("Driver does not support interrupt")?
-        } else {
-            d.build_user_message(&content, session_id.as_deref())
-                .ok_or("Driver does not support multi-turn messages")?
+    match resolve_run(&app, &run_id).await.ok_or("Run not found")? {
+        ResolvedRun::Native { driver, stdin_tx, session_id } => {
+            let line = {
+                let mut d = driver.lock().await;
+                if content == "\x03" {
+                    d.build_interrupt().ok_or("Driver does not support interrupt")?
+                } else {
+                    d.build_user_message(&content, session_id.as_deref())
+                        .ok_or("Driver does not support multi-turn messages")?
+                }
+            };
+            stdin_tx.send(line).await.map_err(|e| e.to_string())
         }
-    };
-    tx.send(line).await.map_err(|e| e.to_string())
+        ResolvedRun::Acp(rt) => rt.send_message(app, &run_id, &content).await,
+    }
 }
 
 #[tauri::command]
 pub async fn kill_agent_run(app: AppHandle, run_id: String) -> Result<(), String> {
     let state = app.state::<AgentManagerState>();
-    let mut mgr = state.0.lock().await;
-    if mgr.runs.remove(&run_id).is_some() {
-        // Dropping AgentRun drops stdin_tx → stdin pump exits → process stdin EOF → kill_on_drop fires
-        return Ok(());
-    }
-    // Codex: a logical session on the shared process — don't kill the process,
-    // just drop the run mapping and interrupt any in-flight turn.
-    if let Some(codex) = mgr.codex.as_mut() {
-        if codex.run_ids.remove(&run_id) {
-            // Interrupt the in-flight turn and unsubscribe the thread so codex
-            // can unload it (mirrors the switch path); then forget it locally.
-            let msgs = {
-                let mut d = codex.driver.lock().await;
-                let mut msgs: Vec<String> = vec![];
-                if let Some(interrupt) = d.build_interrupt() {
-                    msgs.push(interrupt);
-                }
-                if let Some(cx) = d.as_any_mut().downcast_mut::<CodexDriver>() {
-                    if let Some(unsub) = cx.build_unsubscribe_active(None) {
-                        msgs.push(unsub);
+    let acp_runtimes = {
+        let mut mgr = state.0.lock().await;
+        if mgr.runs.remove(&run_id).is_some() {
+            // Dropping AgentRun drops stdin_tx → stdin pump exits → process stdin EOF → kill_on_drop fires
+            return Ok(());
+        }
+        // Codex: a logical session on the shared process — don't kill the process,
+        // just drop the run mapping and interrupt any in-flight turn.
+        if let Some(codex) = mgr.codex.as_mut() {
+            if codex.run_ids.remove(&run_id) {
+                // Interrupt the in-flight turn and unsubscribe the thread so codex
+                // can unload it (mirrors the switch path); then forget it locally.
+                let msgs = {
+                    let mut d = codex.driver.lock().await;
+                    let mut msgs: Vec<String> = vec![];
+                    if let Some(interrupt) = d.build_interrupt() {
+                        msgs.push(interrupt);
                     }
-                    cx.clear_active();
+                    if let Some(cx) = d.as_any_mut().downcast_mut::<CodexDriver>() {
+                        if let Some(unsub) = cx.build_unsubscribe_active(None) {
+                            msgs.push(unsub);
+                        }
+                        cx.clear_active();
+                    }
+                    msgs
+                };
+                for msg in msgs {
+                    let _ = codex.stdin_tx.send(msg).await;
                 }
-                msgs
-            };
-            for msg in msgs {
-                let _ = codex.stdin_tx.send(msg).await;
+                return Ok(());
             }
+        }
+        mgr.acp_runtimes.values().cloned().collect::<Vec<_>>()
+    };
+    for rt in acp_runtimes {
+        if rt.kill_run(&run_id).await {
             return Ok(());
         }
     }
@@ -2314,18 +2431,17 @@ pub async fn respond_agent_permission(
     tool_input: Option<Value>,
     deny_message: Option<String>,
 ) -> Result<(), String> {
-    let state = app.state::<AgentManagerState>();
-    let (driver, tx) = {
-        let mgr = state.0.lock().await;
-        let (driver, tx, _) = mgr.resolve(&run_id).ok_or("Run not found")?;
-        (driver, tx)
-    };
-    let line = driver
-        .lock()
-        .await
-        .build_permission_response(&request_id, approved, tool_input.as_ref(), deny_message.as_deref())
-        .ok_or("Driver does not support permission responses")?;
-    tx.send(line).await.map_err(|e| e.to_string())
+    match resolve_run(&app, &run_id).await.ok_or("Run not found")? {
+        ResolvedRun::Native { driver, stdin_tx, .. } => {
+            let line = driver
+                .lock()
+                .await
+                .build_permission_response(&request_id, approved, tool_input.as_ref(), deny_message.as_deref())
+                .ok_or("Driver does not support permission responses")?;
+            stdin_tx.send(line).await.map_err(|e| e.to_string())
+        }
+        ResolvedRun::Acp(rt) => rt.respond_permission(&request_id, approved).await,
+    }
 }
 
 #[tauri::command]
@@ -2334,16 +2450,15 @@ pub async fn set_agent_permission_mode(
     run_id: String,
     mode: String,
 ) -> Result<(), String> {
-    let state = app.state::<AgentManagerState>();
-    let (driver, tx) = {
-        let mgr = state.0.lock().await;
-        let (driver, tx, _) = mgr.resolve(&run_id).ok_or("Run not found")?;
-        (driver, tx)
-    };
-    let line = driver
-        .lock()
-        .await
-        .build_set_permission_mode(&mode)
-        .ok_or("Driver does not support permission mode switching")?;
-    tx.send(line).await.map_err(|e| e.to_string())
+    match resolve_run(&app, &run_id).await.ok_or("Run not found")? {
+        ResolvedRun::Native { driver, stdin_tx, .. } => {
+            let line = driver
+                .lock()
+                .await
+                .build_set_permission_mode(&mode)
+                .ok_or("Driver does not support permission mode switching")?;
+            stdin_tx.send(line).await.map_err(|e| e.to_string())
+        }
+        ResolvedRun::Acp(rt) => rt.set_permission_mode(&run_id, &mode).await,
+    }
 }

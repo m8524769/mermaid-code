@@ -9,6 +9,7 @@ rust_i18n::i18n!("locales");
 
 mod mcp;
 mod agent;
+pub mod acp;
 
 struct OpenedFiles(Mutex<Vec<String>>);
 pub(crate) struct McpServerState(pub tokio::sync::Mutex<Option<mcp::McpServer>>);
@@ -471,11 +472,22 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // Stop MCP server when app exits (covers Dock quit, Command+Q, etc.)
+            // Stop MCP server and persistent ACP agents when app exits (covers Dock quit, Command+Q, etc.)
             if matches!(event, tauri::RunEvent::Exit) {
                 let server = app.state::<McpServerState>().0.blocking_lock().take();
                 if let Some(mut s) = server {
                     s.stop();
+                }
+                let runtimes: Vec<_> = app
+                    .state::<agent::AgentManagerState>()
+                    .0
+                    .blocking_lock()
+                    .acp_runtimes
+                    .drain()
+                    .map(|(_, rt)| rt)
+                    .collect();
+                for rt in runtimes {
+                    rt.shutdown_sync();
                 }
             }
             // macOS: handle files opened via Finder / "Open with"

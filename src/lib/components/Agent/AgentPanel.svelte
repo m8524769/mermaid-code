@@ -23,6 +23,7 @@
   import OpenAIIcon from '~icons/logos/openai-icon';
   import ClaudeCodeLogo from '~icons/logos/claude-code';
   import CodexLogo from '~icons/logos/codex';
+  import AntigravityLogo from '~icons/logos/antigravity';
   import SelectAgentIcon from '~icons/material-symbols/expand-more-rounded';
   import CheckIcon from '~icons/material-symbols/check-rounded';
   import HistoryIcon from '~icons/material-symbols/history-rounded';
@@ -50,6 +51,9 @@
     // aspects still share a visual height.
     emptyStateIcon: Component<any>;
     emptyStateIconClass: string;
+    installUrl: string;
+    supportsDenyMessage: boolean;
+    supportsDeleteSession: boolean;
   }
 
   const agents: AgentOption[] = [
@@ -58,7 +62,10 @@
       label: 'Claude Code',
       icon: ClaudeIcon,
       emptyStateIcon: ClaudeCodeLogo,
-      emptyStateIconClass: 'h-10 w-auto'
+      emptyStateIconClass: 'h-10 w-auto',
+      installUrl: 'https://code.claude.com/docs/en/setup#install-claude-code',
+      supportsDenyMessage: true,
+      supportsDeleteSession: true
     },
     {
       id: 'codex',
@@ -66,7 +73,20 @@
       icon: OpenAIIcon,
       iconClass: 'dark:invert',
       emptyStateIcon: CodexLogo,
-      emptyStateIconClass: 'h-10 w-auto dark:invert'
+      emptyStateIconClass: 'h-10 w-auto dark:invert',
+      installUrl: 'https://learn.chatgpt.com/docs/codex/cli#getting-started',
+      supportsDenyMessage: false,
+      supportsDeleteSession: true
+    },
+    {
+      id: 'antigravity',
+      label: 'Antigravity',
+      icon: AntigravityLogo,
+      emptyStateIcon: AntigravityLogo,
+      emptyStateIconClass: 'h-10 w-auto',
+      installUrl: 'https://antigravity.google/docs/cli',
+      supportsDenyMessage: false,
+      supportsDeleteSession: false
     }
   ];
 
@@ -887,7 +907,7 @@
                       {/if}
                     </button>
                   </Popover.Close>
-                  {#if session.sessionId !== activeSessionId}
+                  {#if selectedAgent.supportsDeleteSession && session.sessionId !== activeSessionId}
                     {@const sid = session.sessionId}
                     <button
                       class="mr-1 hidden shrink-0 rounded-sm p-1 text-muted-foreground/50 group-hover:flex hover:bg-background hover:text-destructive"
@@ -1209,11 +1229,7 @@
               class="underline underline-offset-2 hover:text-red-800 dark:hover:text-red-300"
               onclick={async () => {
                 const { open } = await import('@tauri-apps/plugin-shell');
-                const url =
-                  selectedAgentId === 'codex'
-                    ? 'https://github.com/openai/codex'
-                    : 'https://docs.anthropic.com/en/docs/claude-code/getting-started';
-                await open(url);
+                await open(selectedAgent.installUrl);
               }}>
               {m.agent_get_started({ agent: selectedAgent.label })}
             </button>
@@ -1366,7 +1382,7 @@
                 2
               )}</pre>
           {/if}
-          {#if selectedAgentId !== 'codex'}
+          {#if selectedAgent.supportsDenyMessage}
             <textarea
               bind:value={denyMessage}
               placeholder={m.agent_deny_placeholder()}
