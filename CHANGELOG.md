@@ -2,6 +2,20 @@
 
 All notable changes to Mermaid Code are documented here.
 
+## [v0.10.0] - 2026-12-14
+
+### Added
+
+- **Antigravity support in the AI agent panel**: you can now pick **Antigravity** alongside Claude Code and Codex to create and edit diagrams directly in the app, with session history, permission controls, and automatic access to the built-in MCP server. Requires the [Antigravity CLI](https://antigravity.google/docs/cli) (`agy`).
+
+### Changed
+
+- **Lower idle GPU and CPU usage**: the rainbow border on the **Ask AI** button now stays static at rest and only rotates on hover (respecting your system's reduced-motion setting), so the app no longer keeps the GPU and CPU busy while sitting idle.
+
+### Fixed
+
+- **Codex permission modes behave as expected**: **Auto** mode now enables Codex's automatic approval review (matching "Approve for me") instead of falling back to manual prompts, and **Manual** / **Edit automatically** no longer rely on Codex's retired `untrusted` policy — fixing unexpected prompts on workspace edits and keeping all modes compatible with newer Codex CLI versions.
+
 ## [v0.9.8] - 2026-12-03
 
 ### Changed

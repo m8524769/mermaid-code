@@ -77,9 +77,9 @@
       <div class="cl-hero-top">
         <div>
           <div class="hero-spec-line" style="margin-bottom:10px">
-            <span style="color:var(--coral)">LATEST · v0.9.8</span>
+            <span style="color:var(--coral)">LATEST · v0.10.0</span>
             <span class="hero-spec-sep">·</span>
-            <span>66 RELEASES</span>
+            <span>67 RELEASES</span>
           </div>
           <h1>Changelog</h1>
           <p>All notable changes to Mermaid Code are documented here.</p>
@@ -92,6 +92,29 @@
       </div>
 
       <div class="timeline">
+<article class="release-node" id="v0.10.0">
+  <div class="draft-frame">
+    <div class="draft-frame-inner release-card">
+      <div class="release-header">
+        <a class="release-ver" href="#v0.10.0">v0.10.0</a>
+        <time class="release-date" datetime="2026-12-14">2026-12-14</time>
+      </div>
+      <h3 class="cat-added">Added</h3>
+<ul>
+<li><strong>Antigravity support in the AI agent panel</strong>: you can now pick <strong>Antigravity</strong> alongside Claude Code and Codex to create and edit diagrams directly in the app, with session history, permission controls, and automatic access to the built-in MCP server. Requires the <a href="https://antigravity.google/docs/cli">Antigravity CLI</a> (<code>agy</code>).</li>
+</ul>
+<h3 class="cat-changed">Changed</h3>
+<ul>
+<li><strong>Lower idle GPU and CPU usage</strong>: the rainbow border on the <strong>Ask AI</strong> button now stays static at rest and only rotates on hover (respecting your system&#39;s reduced-motion setting), so the app no longer keeps the GPU and CPU busy while sitting idle.</li>
+</ul>
+<h3 class="cat-fixed">Fixed</h3>
+<ul>
+<li><strong>Codex permission modes behave as expected</strong>: <strong>Auto</strong> mode now enables Codex&#39;s automatic approval review (matching &quot;Approve for me&quot;) instead of falling back to manual prompts, and <strong>Manual</strong> / <strong>Edit automatically</strong> no longer rely on Codex&#39;s retired <code>untrusted</code> policy — fixing unexpected prompts on workspace edits and keeping all modes compatible with newer Codex CLI versions.</li>
+</ul>
+
+    </div>
+  </div>
+</article>
 <article class="release-node" id="v0.9.8">
   <div class="draft-frame">
     <div class="draft-frame-inner release-card">
