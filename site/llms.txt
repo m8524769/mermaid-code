@@ -1,6 +1,6 @@
 # Mermaid Code
 
-> A desktop Mermaid diagram editor built for AI-first workflows on macOS and Windows. Diagrams live as plain `.mmd` / `.mermaid` files on your local filesystem — edit side-by-side with the built-in Claude Code or Codex sidebar, connect external AI agents via the built-in MCP server, and see live SVG previews update automatically when files change on disk. Free, open-source, and 100% local (no cloud sync, no telemetry).
+> A desktop Mermaid diagram editor built for AI-first workflows on macOS and Windows. Diagrams live as plain `.mmd` / `.mermaid` files on your local filesystem — edit side-by-side with the built-in Claude Code, Codex, or Antigravity sidebar, connect external AI agents via the built-in MCP server, and see live SVG previews update automatically when files change on disk. Free, open-source, and 100% local (no cloud sync, no telemetry).
 
 ## Pages & Docs
 
@@ -63,6 +63,6 @@ Client configurations:
 
 ## Key Capabilities
 
-- **AI-first workflow**: Built-in Claude Code and Codex sidebar with per-folder session history and inline follow-up questions; automatic preview reload when external agents modify files on disk (preserving pan/zoom).
+- **AI-first workflow**: Built-in Claude Code, Codex, and Antigravity sidebar with per-folder session history and inline follow-up questions; automatic preview reload when external agents modify files on disk (preserving pan/zoom).
 - **Local file manager**: Open any folder as a file tree or live SVG thumbnail grid with subfolder filtering, drag & drop, OS "Open with" support for `.mmd` / `.mermaid`, multi-tab restore per folder, auto-save, and quit guard.
 - **Editor & styling**: Syntax highlighting for all Mermaid diagram types, diagram-aware keyword autocomplete, click-to-edit inline color swatches, Vim mode, visual config panel (theme, look, layout, font) with **Pin to code**, and built-in offline icon packs (SVG Logos & Font Awesome).
