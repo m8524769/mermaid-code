@@ -435,15 +435,15 @@ pub fn run() {
                 app.get_webview_window("main").unwrap().open_devtools();
             }
 
-            // Capture shell PATH once at startup so packaged app can find CLIs like `claude`.
+            // Capture login shell environment once at startup so packaged apps inherit
+            // PATH, custom API keys/base URLs, and proxy settings from `.zshrc`/`.zprofile`.
             #[cfg(not(target_os = "windows"))]
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Some(path) = agent::capture_shell_path().await {
-                        let state = app_handle.state::<agent::AgentManagerState>();
-                        state.0.lock().await.shell_path = Some(path);
-                    }
+                    let env = agent::capture_shell_env().await.unwrap_or_default();
+                    let state = app_handle.state::<agent::AgentManagerState>();
+                    state.0.lock().await.set_shell_env(env);
                 });
             }
             // Windows: handle files passed as CLI args on first launch ("Open with")

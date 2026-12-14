@@ -22,7 +22,7 @@ use tokio::sync::Mutex;
 
 use crate::acp::connector::{AcpConnector, AcpError, AcpEvent};
 use crate::acp::mapping::{format_permission_tool, history_from_session_updates, AcpSessionMapper};
-use crate::agent::{AgentManagerState, DriverEvent, HistoryMessage, SessionInfo};
+use crate::agent::{AgentManagerState, DriverEvent, HistoryMessage, SessionInfo, ShellEnv};
 use crate::mcp::MCP_SERVER_PORT;
 use crate::McpServerState;
 
@@ -123,9 +123,9 @@ impl AcpRuntime {
     pub async fn spawn(
         app: AppHandle,
         profile: AcpAgentProfile,
-        shell_path: Option<String>,
+        shell_env: Option<ShellEnv>,
     ) -> Result<Arc<Self>, String> {
-        let mut child = spawn_acp_process(&profile, shell_path.as_deref())?;
+        let mut child = spawn_acp_process(&profile, shell_env.as_ref())?;
         let stdin = child
             .stdin
             .take()
@@ -940,11 +940,11 @@ async fn build_http_mcp_servers(app: &AppHandle) -> Vec<McpServer> {
 
 fn spawn_acp_process(
     profile: &AcpAgentProfile,
-    shell_path: Option<&str>,
+    shell_env: Option<&ShellEnv>,
 ) -> Result<tokio::process::Child, String> {
     #[cfg(target_os = "windows")]
     {
-        let _ = shell_path;
+        let _ = shell_env;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
         let direct = Command::new(profile.command)
             .args(profile.args)
@@ -977,9 +977,7 @@ fn spawn_acp_process(
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
-        if let Some(path) = shell_path {
-            cmd.env("PATH", path);
-        }
+        crate::agent::apply_shell_env(&mut cmd, shell_env);
         cmd.spawn()
             .map_err(|e| format!("Failed to spawn {}: {e}", profile.command))
     }
