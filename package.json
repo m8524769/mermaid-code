@@ -89,7 +89,7 @@
     "@tauri-apps/plugin-updater": "^2.14.1",
     "dompurify": "^3.5.1",
     "hammerjs": "^2.0.10",
-    "js-base64": "3.9.8",
+    "js-base64": "3.9.9",
     "lodash-es": "^4.18.1",
     "marked": "^18.4.1",
     "mermaid": "^12.4.1",
