@@ -9,6 +9,7 @@ rust_i18n::i18n!("locales");
 
 mod mcp;
 mod agent;
+pub mod acp;
 
 struct OpenedFiles(Mutex<Vec<String>>);
 pub(crate) struct McpServerState(pub tokio::sync::Mutex<Option<mcp::McpServer>>);
@@ -434,15 +435,15 @@ pub fn run() {
                 app.get_webview_window("main").unwrap().open_devtools();
             }
 
-            // Capture shell PATH once at startup so packaged app can find CLIs like `claude`.
+            // Capture login shell environment once at startup so packaged apps inherit
+            // PATH, custom API keys/base URLs, and proxy settings from `.zshrc`/`.zprofile`.
             #[cfg(not(target_os = "windows"))]
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Some(path) = agent::capture_shell_path().await {
-                        let state = app_handle.state::<agent::AgentManagerState>();
-                        state.0.lock().await.shell_path = Some(path);
-                    }
+                    let env = agent::capture_shell_env().await.unwrap_or_default();
+                    let state = app_handle.state::<agent::AgentManagerState>();
+                    state.0.lock().await.set_shell_env(env);
                 });
             }
             // Windows: handle files passed as CLI args on first launch ("Open with")
@@ -471,11 +472,22 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // Stop MCP server when app exits (covers Dock quit, Command+Q, etc.)
+            // Stop MCP server and persistent ACP agents when app exits (covers Dock quit, Command+Q, etc.)
             if matches!(event, tauri::RunEvent::Exit) {
                 let server = app.state::<McpServerState>().0.blocking_lock().take();
                 if let Some(mut s) = server {
                     s.stop();
+                }
+                let runtimes: Vec<_> = app
+                    .state::<agent::AgentManagerState>()
+                    .0
+                    .blocking_lock()
+                    .acp_runtimes
+                    .drain()
+                    .map(|(_, rt)| rt)
+                    .collect();
+                for rt in runtimes {
+                    rt.shutdown_sync();
                 }
             }
             // macOS: handle files opened via Finder / "Open with"

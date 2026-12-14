@@ -136,10 +136,9 @@ impl AgentDriver for ClaudeCodeDriver {
             c.args(&args);
             c
         };
-        // Inject shell PATH so `claude` is findable in packaged .app bundles
-        if let Some(ref path) = config.shell_path {
-            cmd.env("PATH", path);
-        }
+        // Inject login shell env (PATH, API keys, custom base URLs, proxy settings)
+        // so packaged .app bundles behave identically to terminal launches.
+        apply_shell_env(&mut cmd, config.shell_env.as_ref());
         Some(cmd)
     }
 
@@ -571,9 +570,7 @@ impl AgentDriver for CodexDriver {
             c.args(["app-server", "--stdio"]);
             c
         };
-        if let Some(ref path) = config.shell_path {
-            cmd.env("PATH", path);
-        }
+        apply_shell_env(&mut cmd, config.shell_env.as_ref());
         // Inject mermaid-code MCP server if MCP is running — codex accepts
         // per-run -c overrides in dotted TOML path=value format, no temp file needed.
         if let Some(ref mcp_path) = config.mcp_config_path {
@@ -913,11 +910,13 @@ impl AgentDriver for CodexDriver {
 
 // ── Session config ────────────────────────────────────────────────────────────
 
+pub type ShellEnv = HashMap<String, String>;
+
 pub struct SessionConfig {
     pub prompt: String,
     pub mcp_config_path: Option<PathBuf>,
     pub resume_session_id: Option<String>,
-    pub shell_path: Option<String>,
+    pub shell_env: Option<ShellEnv>,
     pub permission_mode: Option<String>,
 }
 
@@ -956,40 +955,93 @@ pub struct AgentManager {
     /// processes — the loser's handle would get dropped, and its read-loop
     /// cleanup would then wipe `codex = None`, breaking the survivor.
     codex_starting: std::sync::Arc<Mutex<()>>,
-    /// PATH captured from the user's login+interactive shell at startup.
-    /// Used to ensure `claude` is findable even in packaged .app bundles
-    /// that inherit only launchd's minimal PATH.
-    pub shell_path: Option<String>,
+    /// Persistent ACP runtimes keyed by `agent_type`.
+    pub acp_runtimes: HashMap<String, std::sync::Arc<crate::acp::AcpRuntime>>,
+    /// Per-agent startup locks serializing concurrent ACP cold starts.
+    acp_starting: HashMap<String, std::sync::Arc<Mutex<()>>>,
+    /// ACP run IDs awaiting `ensure_acp_runtime` before handing off to `AcpRuntime::start_session`.
+    /// Value is `true` once Stop / `kill_agent_run` requested cancellation during cold start.
+    starting_acp_runs: HashMap<String, bool>,
+    /// Environment captured from the user's login+interactive shell at startup
+    /// on non-Windows (`None` until capture finishes; `Some(map)` once done so
+    /// waiters wake immediately). Ensures packaged `.app` bundles inherit PATH,
+    /// custom API keys/base URLs, and proxy settings from `.zshrc`/`.zprofile`.
+    #[cfg(not(target_os = "windows"))]
+    shell_env_tx: tokio::sync::watch::Sender<Option<ShellEnv>>,
+    #[cfg(not(target_os = "windows"))]
+    shell_env_rx: tokio::sync::watch::Receiver<Option<ShellEnv>>,
 }
 
 impl Default for AgentManager {
     fn default() -> Self {
+        #[cfg(not(target_os = "windows"))]
+        let (shell_env_tx, shell_env_rx) = tokio::sync::watch::channel(None);
         Self {
             runs: HashMap::new(),
             codex: None,
             codex_starting: std::sync::Arc::new(Mutex::new(())),
-            shell_path: None,
+            acp_runtimes: HashMap::new(),
+            acp_starting: HashMap::new(),
+            starting_acp_runs: HashMap::new(),
+            #[cfg(not(target_os = "windows"))]
+            shell_env_tx,
+            #[cfg(not(target_os = "windows"))]
+            shell_env_rx,
         }
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 impl AgentManager {
-    /// Resolve (driver, stdin_tx, session_id) for a run_id — either a per-run
-    /// Claude process or the shared persistent Codex process.
-    fn resolve(
-        &self,
-        run_id: &str,
-    ) -> Option<(std::sync::Arc<Mutex<Box<dyn AgentDriver>>>, mpsc::Sender<String>, Option<String>)> {
-        if let Some(run) = self.runs.get(run_id) {
-            return Some((run.driver.clone(), run.stdin_tx.clone(), run.session_id.clone()));
+    pub fn set_shell_env(&self, env: ShellEnv) {
+        let _ = self.shell_env_tx.send(Some(env));
+    }
+}
+
+enum ResolvedRun {
+    /// Synchronous line-oriented native CLI driver (Claude Code, Codex).
+    Native {
+        driver: std::sync::Arc<Mutex<Box<dyn AgentDriver>>>,
+        stdin_tx: mpsc::Sender<String>,
+        session_id: Option<String>,
+    },
+    /// Async ACP client runtime (any native ACP CLI registered in `acp::acp_profile`).
+    Acp(std::sync::Arc<crate::acp::AcpRuntime>),
+}
+
+/// Resolve a `run_id` to either a native stdio driver or an ACP runtime.
+/// Releases the `AgentManagerState` lock before querying ACP runtimes.
+async fn resolve_run(app: &AppHandle, run_id: &str) -> Option<ResolvedRun> {
+    let acp_candidates = {
+        let state = app.state::<AgentManagerState>();
+        let mgr = state.0.lock().await;
+        if let Some(run) = mgr.runs.get(run_id) {
+            return Some(ResolvedRun::Native {
+                driver: run.driver.clone(),
+                stdin_tx: run.stdin_tx.clone(),
+                session_id: run.session_id.clone(),
+            });
         }
-        if let Some(codex) = &self.codex {
+        if let Some(codex) = &mgr.codex {
             if codex.run_ids.contains(run_id) {
-                return Some((codex.driver.clone(), codex.stdin_tx.clone(), None));
+                return Some(ResolvedRun::Native {
+                    driver: codex.driver.clone(),
+                    stdin_tx: codex.stdin_tx.clone(),
+                    session_id: None,
+                });
             }
         }
-        None
+        mgr.acp_runtimes
+            .values()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    for rt in acp_candidates {
+        if rt.owns_run(run_id).await {
+            return Some(ResolvedRun::Acp(rt));
+        }
     }
+    None
 }
 
 pub struct AgentManagerState(pub Mutex<AgentManager>);
@@ -1021,11 +1073,10 @@ async fn build_mcp_config(app: &AppHandle) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Poll for the shell PATH captured at startup (up to ~10s).
-async fn wait_shell_path(app: &AppHandle) -> Option<String> {
-    // PATH is only captured on non-Windows (capture_shell_path is cfg'd out on
-    // Windows), so shell_path is never set there — return immediately instead of
-    // polling the full timeout on every agent start.
+/// Wait for the login shell environment captured at startup (up to 10s).
+/// Wakes immediately once capture finishes (or fails) with zero polling delay.
+async fn wait_shell_env(app: &AppHandle) -> Option<ShellEnv> {
+    // Windows GUI apps natively inherit user/system environment variables.
     #[cfg(target_os = "windows")]
     {
         let _ = app;
@@ -1033,17 +1084,21 @@ async fn wait_shell_path(app: &AppHandle) -> Option<String> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let state = app.state::<AgentManagerState>();
-        let mut path = None;
-        // Poll up to 10s: capture_shell_path runs `zsh -l -i`, which can take ~3s+
-        // on shells with heavy interactive init, so a shorter wait risks timing out
-        // before the PATH is captured (→ packaged app can't find claude/codex).
-        for _ in 0..50 {
-            path = state.0.lock().await.shell_path.clone();
-            if path.is_some() { break; }
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let mut rx = {
+            let state = app.state::<AgentManagerState>();
+            let mgr = state.0.lock().await;
+            mgr.shell_env_rx.clone()
+        };
+        if let Some(env) = rx.borrow().clone() {
+            return if env.is_empty() { None } else { Some(env) };
         }
-        path
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            rx.wait_for(|v| v.is_some()),
+        )
+        .await;
+        let env = rx.borrow().clone();
+        env.filter(|e| !e.is_empty())
     }
 }
 
@@ -1069,14 +1124,14 @@ async fn ensure_codex_process(app: &AppHandle) -> Result<(), String> {
         return wait_codex_ready(app).await;
     }
     let mcp_config_path = build_mcp_config(app).await;
-    let shell_path = wait_shell_path(app).await;
+    let shell_env = wait_shell_env(app).await;
 
     let mut driver: Box<dyn AgentDriver> = Box::new(CodexDriver::new());
     let config = SessionConfig {
         prompt: String::new(),
         mcp_config_path,
         resume_session_id: None,
-        shell_path,
+        shell_env,
         permission_mode: None,
     };
     let mut cmd = driver.spawn_command(&config).ok_or("Failed to build codex command")?;
@@ -1179,6 +1234,43 @@ async fn wait_codex_ready(app: &AppHandle) -> Result<(), String> {
     Err("Codex handshake timed out".into())
 }
 
+/// Ensure the persistent ACP runtime for `profile` exists and is initialized.
+/// Idempotent and serialized so concurrent cold-start callers share one process.
+async fn ensure_acp_runtime(
+    app: &AppHandle,
+    profile: crate::acp::AcpAgentProfile,
+) -> Result<std::sync::Arc<crate::acp::AcpRuntime>, String> {
+    let agent_key = profile.id;
+    let startup_lock = {
+        let state = app.state::<AgentManagerState>();
+        let mut mgr = state.0.lock().await;
+        mgr.acp_starting
+            .entry(agent_key.to_string())
+            .or_insert_with(|| std::sync::Arc::new(Mutex::new(())))
+            .clone()
+    };
+    let _startup_guard = startup_lock.lock().await;
+
+    {
+        let state = app.state::<AgentManagerState>();
+        let mgr = state.0.lock().await;
+        if let Some(rt) = mgr.acp_runtimes.get(agent_key) {
+            if rt.is_alive() {
+                return Ok(rt.clone());
+            }
+        }
+    }
+
+    let shell_env = wait_shell_env(app).await;
+    let rt = crate::acp::AcpRuntime::spawn(app.clone(), profile, shell_env).await?;
+    {
+        let state = app.state::<AgentManagerState>();
+        let mut mgr = state.0.lock().await;
+        mgr.acp_runtimes.insert(agent_key.to_string(), rt.clone());
+    }
+    Ok(rt)
+}
+
 #[derive(Deserialize)]
 pub struct StartAgentParams {
     pub prompt: String,
@@ -1205,6 +1297,48 @@ pub async fn start_agent_session(
     app: AppHandle,
     params: StartAgentParams,
 ) -> Result<String, String> {
+    // ── Native ACP CLIs: reuse the per-agent persistent ACP runtime ──
+    if let Some(profile) = crate::acp::acp_profile(&params.agent_type) {
+        let run_id = params
+            .run_id
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        {
+            let state = app.state::<AgentManagerState>();
+            let mut mgr = state.0.lock().await;
+            mgr.starting_acp_runs.insert(run_id.clone(), false);
+        }
+        let rt = match ensure_acp_runtime(&app, profile).await {
+            Ok(rt) => rt,
+            Err(e) => {
+                let state = app.state::<AgentManagerState>();
+                state.0.lock().await.starting_acp_runs.remove(&run_id);
+                return Err(e);
+            }
+        };
+        // Register in `rt` before clearing `starting_acp_runs` so Stop/`kill_run`
+        // cannot miss the run during the handoff window.
+        rt.begin_starting(&run_id, false).await;
+        let cancelled_during_spawn = {
+            let state = app.state::<AgentManagerState>();
+            let mut mgr = state.0.lock().await;
+            mgr.starting_acp_runs.remove(&run_id).unwrap_or(false)
+        };
+        if cancelled_during_spawn {
+            rt.begin_starting(&run_id, true).await;
+        }
+        rt.start_session(
+            app.clone(),
+            run_id.clone(),
+            params.folder_path,
+            params.resume_session_id,
+            params.permission_mode,
+            params.prompt,
+        )
+        .await?;
+        return Ok(run_id);
+    }
+
     // ── Codex: reuse the persistent process (start/resume a thread on it) ──
     if params.agent_type == "codex" {
         ensure_codex_process(&app).await?;
@@ -1290,13 +1424,13 @@ pub async fn start_agent_session(
         .ok_or_else(|| format!("Unknown agent type: {}", params.agent_type))?;
     let driver = std::sync::Arc::new(Mutex::new(driver));
 
-    let shell_path = wait_shell_path(&app).await;
+    let shell_env = wait_shell_env(&app).await;
 
     let config = SessionConfig {
         prompt: params.prompt,
         mcp_config_path: mcp_config_path.clone(),
         resume_session_id: params.resume_session_id,
-        shell_path,
+        shell_env,
         permission_mode: params.permission_mode,
     };
 
@@ -1469,24 +1603,129 @@ async fn read_loop(
     }
 }
 
-/// Capture PATH from the user's login+interactive shell.
-/// Called once at startup; result cached in AgentManager.
-#[cfg(not(target_os = "windows"))]
-pub async fn capture_shell_path() -> Option<String> {
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
-    // `-l -i` = login + interactive, loads .zprofile + .zshrc (or bash equivalents)
-    let out = tokio::process::Command::new(&shell)
-        .args(["-l", "-i", "-c", "printf '%s' \"$PATH\""])
-        .env("PS1", "")   // suppress prompt output
-        .env("PROMPT", "")
-        .output()
-        .await
-        .ok()?;
-    if out.status.success() {
-        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if !path.is_empty() { return Some(path); }
+/// Shell-ephemeral / interactive-session variables that must not be injected
+/// into spawned agent processes.
+#[cfg(any(not(target_os = "windows"), test))]
+const IGNORED_SHELL_ENV_KEYS: &[&str] = &[
+    "_",
+    "SHLVL",
+    "PWD",
+    "OLDPWD",
+    "PS1",
+    "PROMPT",
+    "TERM_SESSION_ID",
+    "SHELL_SESSION_ID",
+];
+
+#[cfg(any(not(target_os = "windows"), test))]
+fn is_valid_shell_env_key(key: &str) -> bool {
+    !key.is_empty()
+        && !IGNORED_SHELL_ENV_KEYS.contains(&key)
+        && !key.starts_with("BASH_FUNC_")
+        && !key.contains('\0')
+        && !key.contains('=')
+}
+
+/// Parses `awk 'BEGIN { for (k in ENVIRON) ... }'` output delimited by unique
+/// start/end markers and record separator (immune to `.zshrc` stdout noise
+/// and multiline values).
+#[cfg(any(not(target_os = "windows"), test))]
+fn parse_captured_shell_env(
+    stdout: &str,
+    start_marker: &str,
+    end_marker: &str,
+    record_sep: &str,
+) -> Option<ShellEnv> {
+    let start_idx = stdout.find(start_marker)?;
+    let after_start = &stdout[start_idx + start_marker.len()..];
+    let end_idx = after_start.find(end_marker)?;
+    let payload = &after_start[..end_idx];
+
+    let mut env = ShellEnv::new();
+    for entry in payload.split(record_sep) {
+        if entry.is_empty() {
+            continue;
+        }
+        let Some((key, value)) = entry.split_once('=') else {
+            continue;
+        };
+        if !is_valid_shell_env_key(key) {
+            continue;
+        }
+        env.insert(key.to_string(), value.to_string());
     }
-    None
+    if env.is_empty() {
+        None
+    } else {
+        Some(env)
+    }
+}
+
+/// Computes which captured shell variables to inject into a spawned CLI:
+/// - `PATH` is always applied (overrides macOS `launchd`'s minimal PATH).
+/// - All other variables are only applied when absent from the current process
+///   environment, so explicit overrides passed when launching from a terminal
+///   are preserved.
+fn resolve_shell_env_overrides(
+    shell_env: &ShellEnv,
+    process_has: impl Fn(&str) -> bool,
+) -> Vec<(String, String)> {
+    let mut overrides = Vec::new();
+    for (key, value) in shell_env {
+        if key == "PATH" {
+            if !value.is_empty() {
+                overrides.push((key.clone(), value.clone()));
+            }
+            continue;
+        }
+        if !process_has(key) {
+            overrides.push((key.clone(), value.clone()));
+        }
+    }
+    overrides
+}
+
+/// Injects captured login-shell environment variables into a child CLI command.
+pub(crate) fn apply_shell_env(cmd: &mut Command, shell_env: Option<&ShellEnv>) {
+    let Some(env) = shell_env else {
+        return;
+    };
+    for (k, v) in resolve_shell_env_overrides(env, |key| std::env::var_os(key).is_some()) {
+        cmd.env(k, v);
+    }
+}
+
+/// Capture environment variables from the user's login+interactive shell.
+/// Called once at startup on non-Windows; result cached in AgentManager.
+#[cfg(not(target_os = "windows"))]
+pub async fn capture_shell_env() -> Option<ShellEnv> {
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let start_marker = format!("__MC_ENV_START_{nonce}__");
+    let end_marker = format!("__MC_ENV_END_{nonce}__");
+    let record_sep = format!("__MC_ENV_SEP_{nonce}__");
+    let script = format!(
+        "command printf '%s' '{start_marker}'; command awk 'BEGIN {{ for (k in ENVIRON) printf \"%s=%s{record_sep}\", k, ENVIRON[k] }}'; command printf '%s' '{end_marker}'"
+    );
+    // `-l -i` = login + interactive, loads .zprofile + .zshrc (or bash/fish equivalents)
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::process::Command::new(&shell)
+            .args(["-l", "-i", "-c", &script])
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .env("PS1", "")
+            .env("PROMPT", "")
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    parse_captured_shell_env(&stdout, &start_marker, &end_marker, &record_sep)
 }
 
 fn sanitize_path(folder_path: &str) -> String {
@@ -1717,7 +1956,14 @@ pub async fn list_folder_sessions(
             }
             Ok(sessions)
         }
-        _ => Err(format!("Agent type '{agent_type}' does not support session listing")),
+        other => {
+            if let Some(profile) = crate::acp::acp_profile(other) {
+                let rt = ensure_acp_runtime(&app, profile).await?;
+                rt.list_folder_sessions(&folder_path).await
+            } else {
+                Err(format!("Agent type '{agent_type}' does not support session listing"))
+            }
+        }
     }
 }
 
@@ -2135,24 +2381,38 @@ pub async fn load_session_history(
             // thread as an empty history rather than an error.
             Ok(codex_history_from_turns(&result["thread"]["turns"]))
         }
-        _ => Err(format!("Agent type '{agent_type}' does not support session history")),
+        other => {
+            if let Some(profile) = crate::acp::acp_profile(other) {
+                validate_session_id(&session_id)?;
+                let rt = ensure_acp_runtime(&app, profile).await?;
+                rt.load_session_history(&folder_path, &session_id).await
+            } else {
+                Err(format!("Agent type '{agent_type}' does not support session history"))
+            }
+        }
     }
 }
 
-/// Warm up an agent when selected (Codex: start the persistent process).
+/// Warm up a persistent agent process when selected (Codex or any native ACP CLI).
 #[tauri::command]
 pub async fn ensure_agent_ready(app: AppHandle, agent_type: String) -> Result<(), String> {
     if agent_type == "codex" {
         ensure_codex_process(&app).await?;
+    } else if let Some(profile) = crate::acp::acp_profile(&agent_type) {
+        let _ = ensure_acp_runtime(&app, profile).await?;
     }
     Ok(())
 }
 
 #[tauri::command]
 pub async fn check_agent_cli(app: AppHandle, agent_type: String) -> bool {
-    let cmd_name = match agent_type.as_str() {        "claude-code" => "claude",
+    let cmd_name = match agent_type.as_str() {
+        "claude-code" => "claude",
         "codex" => "codex",
-        _ => return false,
+        other => match crate::acp::acp_profile(other) {
+            Some(profile) => profile.command,
+            None => return false,
+        },
     };
     #[cfg(target_os = "windows")]
     {
@@ -2167,11 +2427,11 @@ pub async fn check_agent_cli(app: AppHandle, agent_type: String) -> bool {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        // Wait for capture_shell_path() to finish (runs async at startup).
-        let shell_path = wait_shell_path(&app).await;
+        // Wait for capture_shell_env() to finish (runs async at startup).
+        let shell_env = wait_shell_env(&app).await;
         let mut cmd = tokio::process::Command::new("which");
         cmd.arg(cmd_name);
-        if let Some(ref path) = shell_path {
+        if let Some(path) = shell_env.as_ref().and_then(|e| e.get("PATH")) {
             cmd.env("PATH", path);
         }
         cmd.output().await.map(|o| o.status.success()).unwrap_or(false)
@@ -2250,55 +2510,77 @@ pub async fn send_agent_message(
     run_id: String,
     content: String,
 ) -> Result<(), String> {
-    let state = app.state::<AgentManagerState>();
-    let (driver, session_id, tx) = {
-        let mgr = state.0.lock().await;
-        let (driver, tx, session_id) = mgr.resolve(&run_id).ok_or("Run not found")?;
-        (driver, session_id, tx)
-    };
-    let line = {
-        let mut d = driver.lock().await;
-        if content == "\x03" {
-            d.build_interrupt().ok_or("Driver does not support interrupt")?
-        } else {
-            d.build_user_message(&content, session_id.as_deref())
-                .ok_or("Driver does not support multi-turn messages")?
+    {
+        let state = app.state::<AgentManagerState>();
+        let mut mgr = state.0.lock().await;
+        if let Some(cancelled) = mgr.starting_acp_runs.get_mut(&run_id) {
+            if content == "\x03" {
+                *cancelled = true;
+                return Ok(());
+            }
+            return Err("Session is still starting".to_string());
         }
-    };
-    tx.send(line).await.map_err(|e| e.to_string())
+    }
+    match resolve_run(&app, &run_id).await.ok_or("Run not found")? {
+        ResolvedRun::Native { driver, stdin_tx, session_id } => {
+            let line = {
+                let mut d = driver.lock().await;
+                if content == "\x03" {
+                    d.build_interrupt().ok_or("Driver does not support interrupt")?
+                } else {
+                    d.build_user_message(&content, session_id.as_deref())
+                        .ok_or("Driver does not support multi-turn messages")?
+                }
+            };
+            stdin_tx.send(line).await.map_err(|e| e.to_string())
+        }
+        ResolvedRun::Acp(rt) => rt.send_message(app, &run_id, &content).await,
+    }
 }
 
 #[tauri::command]
 pub async fn kill_agent_run(app: AppHandle, run_id: String) -> Result<(), String> {
     let state = app.state::<AgentManagerState>();
-    let mut mgr = state.0.lock().await;
-    if mgr.runs.remove(&run_id).is_some() {
-        // Dropping AgentRun drops stdin_tx → stdin pump exits → process stdin EOF → kill_on_drop fires
-        return Ok(());
-    }
-    // Codex: a logical session on the shared process — don't kill the process,
-    // just drop the run mapping and interrupt any in-flight turn.
-    if let Some(codex) = mgr.codex.as_mut() {
-        if codex.run_ids.remove(&run_id) {
-            // Interrupt the in-flight turn and unsubscribe the thread so codex
-            // can unload it (mirrors the switch path); then forget it locally.
-            let msgs = {
-                let mut d = codex.driver.lock().await;
-                let mut msgs: Vec<String> = vec![];
-                if let Some(interrupt) = d.build_interrupt() {
-                    msgs.push(interrupt);
-                }
-                if let Some(cx) = d.as_any_mut().downcast_mut::<CodexDriver>() {
-                    if let Some(unsub) = cx.build_unsubscribe_active(None) {
-                        msgs.push(unsub);
+    let acp_runtimes = {
+        let mut mgr = state.0.lock().await;
+        if mgr.runs.remove(&run_id).is_some() {
+            // Dropping AgentRun drops stdin_tx → stdin pump exits → process stdin EOF → kill_on_drop fires
+            return Ok(());
+        }
+        // Codex: a logical session on the shared process — don't kill the process,
+        // just drop the run mapping and interrupt any in-flight turn.
+        if let Some(codex) = mgr.codex.as_mut() {
+            if codex.run_ids.remove(&run_id) {
+                // Interrupt the in-flight turn and unsubscribe the thread so codex
+                // can unload it (mirrors the switch path); then forget it locally.
+                let msgs = {
+                    let mut d = codex.driver.lock().await;
+                    let mut msgs: Vec<String> = vec![];
+                    if let Some(interrupt) = d.build_interrupt() {
+                        msgs.push(interrupt);
                     }
-                    cx.clear_active();
+                    if let Some(cx) = d.as_any_mut().downcast_mut::<CodexDriver>() {
+                        if let Some(unsub) = cx.build_unsubscribe_active(None) {
+                            msgs.push(unsub);
+                        }
+                        cx.clear_active();
+                    }
+                    msgs
+                };
+                for msg in msgs {
+                    let _ = codex.stdin_tx.send(msg).await;
                 }
-                msgs
-            };
-            for msg in msgs {
-                let _ = codex.stdin_tx.send(msg).await;
+                return Ok(());
             }
+        }
+        if let Some(cancelled) = mgr.starting_acp_runs.get_mut(&run_id) {
+            *cancelled = true;
+            return Ok(());
+        }
+        mgr.acp_runtimes.values().cloned().collect::<Vec<_>>()
+    };
+    for rt in acp_runtimes {
+        if rt.kill_run(&run_id).await {
             return Ok(());
         }
     }
@@ -2314,18 +2596,17 @@ pub async fn respond_agent_permission(
     tool_input: Option<Value>,
     deny_message: Option<String>,
 ) -> Result<(), String> {
-    let state = app.state::<AgentManagerState>();
-    let (driver, tx) = {
-        let mgr = state.0.lock().await;
-        let (driver, tx, _) = mgr.resolve(&run_id).ok_or("Run not found")?;
-        (driver, tx)
-    };
-    let line = driver
-        .lock()
-        .await
-        .build_permission_response(&request_id, approved, tool_input.as_ref(), deny_message.as_deref())
-        .ok_or("Driver does not support permission responses")?;
-    tx.send(line).await.map_err(|e| e.to_string())
+    match resolve_run(&app, &run_id).await.ok_or("Run not found")? {
+        ResolvedRun::Native { driver, stdin_tx, .. } => {
+            let line = driver
+                .lock()
+                .await
+                .build_permission_response(&request_id, approved, tool_input.as_ref(), deny_message.as_deref())
+                .ok_or("Driver does not support permission responses")?;
+            stdin_tx.send(line).await.map_err(|e| e.to_string())
+        }
+        ResolvedRun::Acp(rt) => rt.respond_permission(&run_id, &request_id, approved).await,
+    }
 }
 
 #[tauri::command]
@@ -2334,16 +2615,81 @@ pub async fn set_agent_permission_mode(
     run_id: String,
     mode: String,
 ) -> Result<(), String> {
-    let state = app.state::<AgentManagerState>();
-    let (driver, tx) = {
-        let mgr = state.0.lock().await;
-        let (driver, tx, _) = mgr.resolve(&run_id).ok_or("Run not found")?;
-        (driver, tx)
-    };
-    let line = driver
-        .lock()
-        .await
-        .build_set_permission_mode(&mode)
-        .ok_or("Driver does not support permission mode switching")?;
-    tx.send(line).await.map_err(|e| e.to_string())
+    match resolve_run(&app, &run_id).await.ok_or("Run not found")? {
+        ResolvedRun::Native { driver, stdin_tx, .. } => {
+            let line = driver
+                .lock()
+                .await
+                .build_set_permission_mode(&mode)
+                .ok_or("Driver does not support permission mode switching")?;
+            stdin_tx.send(line).await.map_err(|e| e.to_string())
+        }
+        ResolvedRun::Acp(rt) => rt.set_permission_mode(&run_id, &mode).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_shell_env_ignoring_rc_noise_and_ephemeral_keys() {
+        let start = "__START__";
+        let end = "__END__";
+        let sep = "__SEP__";
+        let stdout = format!(
+            "Welcome to zsh!\nNow using node v22\n{start}\
+             PATH=/opt/homebrew/bin:/usr/bin{sep}\
+             CUSTOM_API_KEY=sk-test=123{sep}\
+             CUSTOM_BASE_URL=https://proxy.example.com/v1{sep}\
+             MULTILINE=line1\nline2{sep}\
+             SHLVL=2{sep}\
+             PWD=/tmp{sep}\
+             _=awk{sep}\
+             BASH_FUNC_foo%%=() {{ echo hi; }}{sep}\
+             {end}\nbye\n"
+        );
+
+        let parsed = parse_captured_shell_env(&stdout, start, end, sep).unwrap();
+        assert_eq!(parsed.get("PATH").map(String::as_str), Some("/opt/homebrew/bin:/usr/bin"));
+        assert_eq!(parsed.get("CUSTOM_API_KEY").map(String::as_str), Some("sk-test=123"));
+        assert_eq!(
+            parsed.get("CUSTOM_BASE_URL").map(String::as_str),
+            Some("https://proxy.example.com/v1")
+        );
+        assert_eq!(parsed.get("MULTILINE").map(String::as_str), Some("line1\nline2"));
+        assert!(!parsed.contains_key("SHLVL"));
+        assert!(!parsed.contains_key("PWD"));
+        assert!(!parsed.contains_key("_"));
+        assert!(!parsed.contains_key("BASH_FUNC_foo%%"));
+    }
+
+    #[test]
+    fn resolves_shell_env_preserving_process_overrides() {
+        let mut shell_env = ShellEnv::new();
+        shell_env.insert("PATH".into(), "/opt/homebrew/bin:/usr/bin".into());
+        shell_env.insert("CUSTOM_API_KEY".into(), "from-zshrc".into());
+        shell_env.insert("CUSTOM_BASE_URL".into(), "https://proxy.example.com".into());
+
+        // Simulate launching from a terminal that explicitly overrode CUSTOM_API_KEY
+        // and had a minimal PATH.
+        let overrides: HashMap<String, String> =
+            resolve_shell_env_overrides(&shell_env, |k| matches!(k, "PATH" | "CUSTOM_API_KEY"))
+                .into_iter()
+                .collect();
+
+        // PATH always updates from login shell
+        assert_eq!(
+            overrides.get("PATH").map(String::as_str),
+            Some("/opt/homebrew/bin:/usr/bin")
+        );
+        // Existing process override is NOT clobbered
+        assert!(!overrides.contains_key("CUSTOM_API_KEY"));
+        // Missing shell variables ARE injected verbatim
+        assert_eq!(
+            overrides.get("CUSTOM_BASE_URL").map(String::as_str),
+            Some("https://proxy.example.com")
+        );
+        assert_eq!(overrides.len(), 2);
+    }
 }
