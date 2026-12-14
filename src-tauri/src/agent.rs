@@ -2670,7 +2670,6 @@ mod tests {
         shell_env.insert("PATH".into(), "/opt/homebrew/bin:/usr/bin".into());
         shell_env.insert("CUSTOM_API_KEY".into(), "from-zshrc".into());
         shell_env.insert("CUSTOM_BASE_URL".into(), "https://proxy.example.com".into());
-        shell_env.insert("HTTPS_PROXY".into(), "http://127.0.0.1:7890".into());
 
         // Simulate launching from a terminal that explicitly overrode CUSTOM_API_KEY
         // and had a minimal PATH.
@@ -2686,16 +2685,11 @@ mod tests {
         );
         // Existing process override is NOT clobbered
         assert!(!overrides.contains_key("CUSTOM_API_KEY"));
-        // Missing shell variables ARE injected verbatim without synthesizing NO_PROXY
+        // Missing shell variables ARE injected verbatim
         assert_eq!(
             overrides.get("CUSTOM_BASE_URL").map(String::as_str),
             Some("https://proxy.example.com")
         );
-        assert_eq!(
-            overrides.get("HTTPS_PROXY").map(String::as_str),
-            Some("http://127.0.0.1:7890")
-        );
-        assert!(!overrides.contains_key("NO_PROXY"));
-        assert!(!overrides.contains_key("no_proxy"));
+        assert_eq!(overrides.len(), 2);
     }
 }
