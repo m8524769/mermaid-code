@@ -83,6 +83,7 @@
   const editorFontFamily = `'Fira Code', ui-monospace, Menlo, Consolas, ${cjkFallback}monospace`;
 
   let editorOptions = {
+    fixedOverflowWidgets: true,
     minimap: {
       enabled: false
     },
@@ -504,7 +505,8 @@
 
 <div class="flex h-full grow flex-col overflow-hidden">
   <div class="relative min-h-0 flex-1">
-    <div bind:this={divElement} id="editor" class="h-full w-full"></div>
+    <!-- Fixed context menus mount beside .monaco-editor inside this container and inherit Monaco's theme variables from .monaco-component. -->
+    <div bind:this={divElement} id="editor" class="monaco-component h-full w-full"></div>
   </div>
   {#if showError && validatedState.current.error instanceof Error}
     <div class="flex max-h-[40%] shrink-0 flex-col text-sm">
