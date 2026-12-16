@@ -9,6 +9,8 @@ permissions:
 
 jobs:
   update-tap:
+    # Never push a pre-release to the stable Homebrew cask.
+    if: github.event.release.prerelease == false
     runs-on: ubuntu-latest
     steps:
       - name: Update Homebrew tap

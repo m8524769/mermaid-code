@@ -23,7 +23,7 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             name: windows
-            args: --target x86_64-pc-windows-msvc --verbose
+            args: --target x86_64-pc-windows-msvc --bundles nsis --verbose
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             name: linux

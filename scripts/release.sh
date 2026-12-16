@@ -3,8 +3,8 @@ set -e
 
 VERSION="$1"
 
-if [ -z "$VERSION" ] || ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-  echo "Usage: pnpm release <version>  (e.g. pnpm release 0.1.9)"
+if [ -z "$VERSION" ] || ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+  echo "Usage: pnpm release <version>  (e.g. pnpm release 0.1.9 or pnpm release 0.1.9-beta.1)"
   exit 1
 fi
 
@@ -29,7 +29,7 @@ jq --arg v "$VERSION" '.version = $v' src-tauri/tauri.conf.json > src-tauri/taur
 echo "✓ src-tauri/tauri.conf.json → $VERSION"
 
 # Update src-tauri/Cargo.toml
-sed -i.bak "s/^version = \"[0-9]*\.[0-9]*\.[0-9]*\"/version = \"$VERSION\"/" src-tauri/Cargo.toml
+sed -i.bak "1,/^version = \"[^\"]*\"/s/^version = \"[^\"]*\"/version = \"$VERSION\"/" src-tauri/Cargo.toml
 rm -f src-tauri/Cargo.toml.bak
 echo "✓ src-tauri/Cargo.toml → $VERSION"
 
