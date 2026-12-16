@@ -1,7 +1,7 @@
 {
-  "total": 898,
-  "totalUpdateChecks": 5437,
-  "updatedAt": "2026-12-15T23:08:58Z",
+  "total": 911,
+  "totalUpdateChecks": 5473,
+  "updatedAt": "2026-12-16T14:25:13Z",
   "days": [
     {
       "date": "2026-09-12",
@@ -1357,6 +1357,22 @@
         "ID": 1,
         "AU": 1,
         "ES": 1
+      }
+    },
+    {
+      "date": "2026-12-16",
+      "count": 13,
+      "updateChecks": 36,
+      "byPlatform": {
+        "macOS": 5,
+        "Windows": 8
+      },
+      "byCountry": {
+        "DE": 4,
+        "CN": 3,
+        "US": 3,
+        "ID": 2,
+        "JP": 1
       }
     }
   ]
