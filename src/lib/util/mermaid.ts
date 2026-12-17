@@ -1,40 +1,21 @@
 import { diagramData } from '@mermaid-js/examples';
-import tidyTreeLayouts from '@mermaid-js/layout-tidy-tree';
+import mermaid from '@mermaid-js/mermaid-max';
 import type { MermaidConfig, RenderResult } from 'mermaid';
-import mermaid from 'mermaid';
 import { canonicalDiagramId } from './diagramTypes';
 import { ICON_PACKS } from './iconPacks';
 
-mermaid.registerLayoutLoaders(tidyTreeLayouts);
-
-// Register the bundled Iconify packs (see iconPacks.ts) with Mermaid, for diagram
-// icon shapes (`@{ icon: "pack:name" }`) and architecture diagrams. Bundled (not
-// CDN-fetched) to work offline; each pack's loader is lazy, so Vite pulls a pack's
-// JSON only on first use.
-// (Separate from inline `[fa:fa-user]` labels, which use the Font Awesome webfont —
-// see FontAwesome.svelte — not these Iconify packs.)
+// Register the bundled Iconify packs (see iconPacks.ts) with Mermaid for both
+// icon shapes (`@{ icon: "pack:name" }`), architecture diagrams, and inline
+// `fa:fa-*` labels (v13 embeds icons directly into SVGs, including exports).
+// Bundled for offline use; each loader is lazy so Vite splits each pack out.
 mermaid.registerIconPacks(
   ICON_PACKS.flatMap(({ prefixes, loader }) => prefixes.map((name) => ({ name, loader })))
 );
 
-export const render = async (
-  config: MermaidConfig,
-  code: string,
-  id: string
-): Promise<RenderResult> => {
-  // Should be able to call this multiple times without any issues.
-  mermaid.initialize(config);
-  return await mermaid.render(id, code);
-};
+export const render = (config: MermaidConfig, code: string, id: string): Promise<RenderResult> =>
+  mermaid.render(id, code, { config });
 
-export const parse = async (code: string) => {
-  return await mermaid.parse(code);
-};
-
-/**
- * @see https://mermaid.js.org/config/schema-docs/config.html
- */
-export const defaultMermaidConfig = mermaid.mermaidAPI.defaultConfig ?? {};
+export const parse = (code: string) => mermaid.parse(code);
 
 type DiagramDefinition = (typeof diagramData)[number];
 

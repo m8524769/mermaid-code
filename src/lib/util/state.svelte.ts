@@ -1,13 +1,9 @@
-import type { ErrorHash, MarkerData, State, ValidatedState } from '#lib/types.js';
+import type { State, ValidatedState } from '#lib/types.js';
 import { resolve } from '$app/paths';
 import type { MermaidConfig } from 'mermaid';
 import { untrack } from 'svelte';
 import { env } from './env';
-import {
-  extractErrorLineText,
-  findMostRelevantLineNumber,
-  replaceLineNumberInErrorMessage
-} from './errorHandling';
+import { mermaidErrorToMarkers } from './errorHandling';
 import { parse } from './mermaid';
 import { readJSON, writeJSON } from './persist.svelte';
 import { pakoSerde, serializeState } from './serde';
@@ -84,41 +80,7 @@ const processState = async (state: State) => {
   } catch (error) {
     processed.error = error as Error;
     console.error(error);
-    if (error && typeof error === 'object' && 'hash' in error) {
-      try {
-        let errorString = processed.error.toString();
-        const errorLineText = extractErrorLineText(errorString);
-        const realLineNumber = findMostRelevantLineNumber(errorLineText, state.code);
-
-        let first_line: number, last_line: number, first_column: number, last_column: number;
-        try {
-          ({ first_line, last_line, first_column, last_column } = (error.hash as ErrorHash).loc);
-        } catch {
-          const lineNo = findMostRelevantLineNumber(errorString, state.code);
-          first_line = lineNo;
-          last_line = lineNo + 1;
-          first_column = 0;
-          last_column = 0;
-        }
-
-        if (realLineNumber !== -1) {
-          errorString = replaceLineNumberInErrorMessage(errorString, realLineNumber);
-        }
-
-        processed.error = new Error(errorString);
-        const marker: MarkerData = {
-          endColumn: last_column + (first_column === last_column ? 0 : 5),
-          endLineNumber: last_line + (realLineNumber - first_line),
-          message: errorString || 'Syntax error',
-          severity: 8, // Error
-          startColumn: first_column,
-          startLineNumber: realLineNumber
-        };
-        processed.errorMarkers = [marker];
-      } catch (error) {
-        console.error('Error without line helper', error);
-      }
-    }
+    processed.errorMarkers = mermaidErrorToMarkers(error, state.code);
   }
   return processed;
 };
@@ -240,6 +202,7 @@ export const toggleDarkTheme = (dark: boolean): void => {
     const config = JSON.parse(state.mermaid) as MermaidConfig;
     const lightToDark: Record<string, string> = {
       default: 'dark',
+      classic: 'classic-dark',
       forest: 'dark',
       neutral: 'dark',
       base: 'dark',
@@ -249,11 +212,12 @@ export const toggleDarkTheme = (dark: boolean): void => {
     };
     const darkToLight: Record<string, string> = {
       dark: 'default',
+      'classic-dark': 'classic',
       'neo-dark': 'neo',
       'redux-dark': 'redux',
       'redux-dark-color': 'redux-color'
     };
-    const current = config.theme ?? 'redux-color';
+    const current = config.theme ?? 'default';
     if (dark && current in lightToDark) {
       config.theme = lightToDark[current] as MermaidConfig['theme'];
     } else if (!dark && current in darkToLight) {

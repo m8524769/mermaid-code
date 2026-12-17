@@ -18,6 +18,7 @@ export interface DiagramInfo {
 }
 
 const aliases: Record<string, string> = {
+  c4beta: 'c4',
   classDiagram: 'class',
   'flowchart-elk': 'flowchart',
   'flowchart-v2': 'flowchart',
@@ -44,6 +45,7 @@ const catalog: Record<string, DiagramDocs> = {
   },
   ishikawa: { code: '/syntax/ishikawa.html' },
   journey: { code: '/syntax/userJourney.html' },
+  json: { code: '/syntax/json.html' },
   kanban: { code: '/syntax/kanban.html', config: '/syntax/kanban.html#configuration-options' },
   mindmap: { code: '/syntax/mindmap.html' },
   packet: {
@@ -74,7 +76,9 @@ const catalog: Record<string, DiagramDocs> = {
   usecase: { code: '/syntax/usecase.html', config: '/syntax/usecase.html#configuration' },
   venn: { code: '/syntax/venn.html' },
   wardley: { code: '/syntax/wardley.html', config: '/syntax/wardley.html#configuration' },
-  xychart: { code: '/syntax/xyChart.html', config: '/syntax/xyChart.html#chart-configurations' }
+  xychart: { code: '/syntax/xyChart.html', config: '/syntax/xyChart.html#chart-configurations' },
+  yaml: { code: '/syntax/json.html' },
+  zenuml: { code: '/syntax/zenuml.html' }
 };
 
 /** Fold a detector id (e.g. `flowchart-v2`) to its canonical id (e.g. `flowchart`). */

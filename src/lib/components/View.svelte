@@ -3,13 +3,14 @@
   import { recordRenderTime, shouldRefreshView } from '#lib/util/autoSync.js';
   import { render as renderDiagram } from '#lib/util/mermaid.js';
   import { PanZoomState } from '#lib/util/panZoom.js';
+  import { fileState } from '#lib/util/fileState.svelte.js';
   import {
     setRenderedSvg,
+    updateCode,
     updateCodeStore,
     updateViewport,
     validatedState
   } from '#lib/util/state.svelte.js';
-  import FontAwesome, { mayContainFontAwesome } from '#lib/components/FontAwesome.svelte';
   import uniqueID from 'lodash-es/uniqueId';
   import type { MermaidConfig } from 'mermaid';
   import { mode } from 'mode-watcher';
@@ -28,7 +29,6 @@
   let view: HTMLDivElement | undefined = $state();
   let error = $state(false);
   let panZoom = true;
-  let waitForFontAwesomeToLoad: FontAwesome['waitForFontAwesomeToLoad'] | undefined = $state();
 
   // Queue state changes to avoid DOM races; superseded or unmounted renders are skipped (latest wins).
   let pendingStateChange = Promise.resolve();
@@ -78,15 +78,7 @@
     let didRender = false;
     let startTime = 0;
     try {
-      if (mayContainFontAwesome(state.code)) {
-        await waitForFontAwesomeToLoad?.();
-        if (isStale(seq)) {
-          return;
-        }
-      }
-
       const scroll = view?.parentElement?.scrollTop;
-      delete container.dataset.processed;
 
       if (!state.code.trim()) {
         container.innerHTML = '';
@@ -119,7 +111,7 @@
         hasRendered = false;
         // eslint-disable-next-line svelte/no-dom-manipulating
         container.innerHTML = svg;
-        let graphDiv = document.querySelector<SVGSVGElement>(`#${viewID}`);
+        let graphDiv = container.querySelector<SVGSVGElement>(':scope > svg');
         if (!graphDiv) {
           throw new Error('graph-div not found');
         }
@@ -131,7 +123,7 @@
           if (isStale(seq)) {
             return;
           }
-          const sketch = document.querySelector<SVGSVGElement>('#container > svg');
+          const sketch = container.querySelector<SVGSVGElement>(':scope > svg');
           if (!sketch) {
             throw new Error('sketch not found');
           }
@@ -147,7 +139,15 @@
           graphDiv.setAttribute('height', '100%');
           graphDiv.style.maxWidth = '100%';
           if (bindFunctions) {
-            bindFunctions(graphDiv);
+            bindFunctions(container, {
+              source: state.code,
+              rerender: async (nextCode) => {
+                if (fileState.activeTabId) {
+                  fileState.updateTabCode(fileState.activeTabId, nextCode);
+                }
+                updateCode(nextCode);
+              }
+            });
           }
         }
         // Capture a clean snapshot before svg-pan-zoom strips viewBox and wraps the viewport.
@@ -211,8 +211,6 @@
     };
   });
 </script>
-
-<FontAwesome bind:waitForFontAwesomeToLoad />
 
 <div
   id="view"
