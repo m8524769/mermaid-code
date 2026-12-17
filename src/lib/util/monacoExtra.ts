@@ -25,7 +25,7 @@ import { activeScheme } from './editorThemes';
 // hex from matching as a 3-digit one plus trailing hex chars.
 const COLOR_REGEX =
   '(?<![A-Za-z0-9_])(?:#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-fA-F])|rgba?\\([^)]*\\))';
-const COLOR_GLOBAL_REGEX = new RegExp(COLOR_REGEX, 'g');
+const COLOR_GLOBAL_REGEX = new RegExp(COLOR_REGEX, 'gi');
 
 // Parse a color literal into Monaco's IColor (channels in the 0..1 range).
 const parseColor = (text: string): Monaco.languages.IColor | null => {
@@ -189,18 +189,6 @@ export const registerMermaidLanguage = async (
   monacoEditor: typeof Monaco,
   languageId = 'mermaid'
 ): Promise<{ languageId: string; dispose(): void }> => {
-  const service = createLanguageService();
-  await service.preload();
-
-  const { languages } = monacoEditor;
-  if (!languages.getLanguages().some((lang) => lang.id === languageId)) {
-    languages.register({
-      id: languageId,
-      extensions: ['.mmd', '.mermaid'],
-      aliases: ['Mermaid']
-    });
-  }
-
   if (!linkOpenerRegistered) {
     linkOpenerRegistered = true;
     monacoEditor.editor.registerLinkOpener({
@@ -211,6 +199,18 @@ export const registerMermaidLanguage = async (
         await open(url);
         return true;
       }
+    });
+  }
+
+  const service = createLanguageService();
+  await service.preload();
+
+  const { languages } = monacoEditor;
+  if (!languages.getLanguages().some((lang) => lang.id === languageId)) {
+    languages.register({
+      id: languageId,
+      extensions: ['.mmd', '.mermaid'],
+      aliases: ['Mermaid']
     });
   }
 

@@ -23,7 +23,7 @@ describe('mergeColorSemanticTokens', () => {
       'flowchart TD',
       '  A[Start] --> B[End]',
       '  style A fill:#ff0000,stroke:#00ff00,color:rgb(255, 0, 128)',
-      '  classDef hi fill:#f9f,stroke:#333,stroke-width:2px'
+      '  classDef hi fill:#f9f,stroke:#333,color:RGB(10, 20, 30),stroke-width:2px'
     ].join('\n');
 
     const tokens = await tokenize(code);
@@ -51,6 +51,9 @@ describe('mergeColorSemanticTokens', () => {
       [',', 'operator'],
       ['stroke', 'variable'],
       ['#333', 'string'],
+      [',', 'operator'],
+      ['color', 'variable'],
+      ['RGB(10, 20, 30)', 'string'],
       [',', 'operator'],
       ['stroke-width', 'variable'],
       ['2', 'number'],

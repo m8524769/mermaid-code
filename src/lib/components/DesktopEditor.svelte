@@ -325,7 +325,10 @@
           schemas: [
             {
               fileMatch: ['config.json'],
-              uri: 'internal://mermaid-config.schema.json',
+              uri:
+                typeof configSchema.$id === 'string'
+                  ? configSchema.$id
+                  : 'internal://mermaid-config.schema.json',
               schema: configSchema
             }
           ]
