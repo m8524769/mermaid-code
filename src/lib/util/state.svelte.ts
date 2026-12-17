@@ -3,7 +3,6 @@ import { resolve } from '$app/paths';
 import type { MermaidConfig } from 'mermaid';
 import { untrack } from 'svelte';
 import { env } from './env';
-import { mermaidErrorToMarkers } from './errorHandling';
 import { parse } from './mermaid';
 import { readJSON, writeJSON } from './persist.svelte';
 import { pakoSerde, serializeState } from './serde';
@@ -42,8 +41,7 @@ export const inputState: Readonly<State> = input;
 const validatedStateOf = (state: State): ValidatedState => ({
   ...state,
   editorMode: state.editorMode ?? 'code',
-  error: undefined,
-  errorMarkers: []
+  error: undefined
 });
 
 const initialState = $state.snapshot(input) as State;
@@ -80,7 +78,6 @@ const processState = async (state: State) => {
   } catch (error) {
     processed.error = error as Error;
     console.error(error);
-    processed.errorMarkers = mermaidErrorToMarkers(error, state.code);
   }
   return processed;
 };

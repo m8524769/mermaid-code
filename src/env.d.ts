@@ -11,3 +11,7 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+declare module 'virtual:mermaid-config-schema' {
+  export const configSchema: Record<string, unknown>;
+}

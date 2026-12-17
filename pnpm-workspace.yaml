@@ -3,8 +3,6 @@ minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - mermaid
   - '@mermaid-js/*'
-allowBuilds:
-  '@mermanjs/tree-sitter-mermaid': false
 overrides:
   dompurify: ^3.5.1
 patchedDependencies:

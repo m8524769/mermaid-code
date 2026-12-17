@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
@@ -19,6 +20,13 @@ const alwaysFullReload = {
     return [];
   }
 };
+
+const mermaidConfigSchemaPath = fileURLToPath(
+  new URL(
+    './dist/generated/config-schema.gen.js',
+    import.meta.resolve('@mermaid-js/language-service/package.json')
+  )
+);
 
 export default defineConfig({
   plugins: [
@@ -56,8 +64,15 @@ export default defineConfig({
   },
   preview: { port: 3000, host: true },
   build: { license: { fileName: 'third-party-licenses.md' } },
-  // Vitest otherwise resolves Svelte's server build, where $effect is a no-op.
-  resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
+  resolve: {
+    // Expose `@mermaid-js/language-service`'s bundled Mermaid v13 config schema
+    // offline (shares its existing lazy chunk with the language service).
+    alias: {
+      'virtual:mermaid-config-schema': mermaidConfigSchemaPath
+    },
+    // Vitest otherwise resolves Svelte's server build, where $effect is a no-op.
+    ...(process.env.VITEST ? { conditions: ['browser'] } : {})
+  },
   test: {
     // Unit tests are pure logic; anything DOM-related belongs in E2E (tests/**).
     environment: 'node',
