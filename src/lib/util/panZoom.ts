@@ -1,12 +1,11 @@
 import type { State } from '#lib/types.js';
 import Hammer from 'hammerjs';
 import throttle from 'lodash-es/throttle';
-import type { Point } from 'mermaid/dist/types.js';
 import panzoom from 'svg-pan-zoom';
 type PanZoom = typeof panzoom;
 
 export class PanZoomState {
-  private pan?: Point;
+  private pan?: SvgPanZoom.Point;
   private zoom?: number;
   private pzoom: PanZoom | undefined;
   private isDirty = false;
@@ -14,9 +13,9 @@ export class PanZoomState {
   private svgEl: SVGElement | undefined;
 
   public isPanEnabled: boolean;
-  public onPanZoomChange?: (pan: Point, zoom: number) => void;
+  public onPanZoomChange?: (pan: SvgPanZoom.Point, zoom: number) => void;
 
-  private readonly notifyViewportChange = throttle((pan: Point, zoom: number) => {
+  private readonly notifyViewportChange = throttle((pan: SvgPanZoom.Point, zoom: number) => {
     this.onPanZoomChange?.(pan, zoom);
   }, 200);
 
@@ -130,7 +129,7 @@ export class PanZoomState {
     }
   }
 
-  public restorePanZoom(pan: Point, zoom: number) {
+  public restorePanZoom(pan: SvgPanZoom.Point, zoom: number) {
     if (!this.pzoom) {
       console.error('PanZoomState.restorePanZoom: pzoom is not initialized');
       return;

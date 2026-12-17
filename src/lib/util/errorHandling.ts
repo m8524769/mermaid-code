@@ -1,47 +1,52 @@
-// Function to find the line number with the most characters in common with the error
-export function findMostRelevantLineNumber(errorLineText: string, code: string): number {
-  const codeLines = code.split('\n');
-  let mostRelevantLineNumber = -1;
-  let maxCommonLength = 0;
+import type { MarkerData } from '#lib/types.js';
+import { MermaidError } from 'mermaid';
 
-  for (const [i, line] of codeLines.entries()) {
-    let commonLength = 0;
-    for (let j = 0; j <= errorLineText.length; j++) {
-      for (let k = j + 1; k <= errorLineText.length; k++) {
-        const sub = errorLineText.slice(j, k);
-        if (line.includes(sub)) {
-          commonLength = Math.max(commonLength, sub.length);
-        }
-      }
-    }
-    if (commonLength > maxCommonLength) {
-      maxCommonLength = commonLength;
-      mostRelevantLineNumber = i + 1; // Line numbers start from 1
+// Convert a 0-based character offset in `code` to Monaco's 1-based line/column.
+const offsetToPosition = (code: string, rawOffset: number): { line: number; column: number } => {
+  const offset = Math.max(0, Math.min(rawOffset, code.length));
+  let line = 1;
+  let lastLineStart = 0;
+  for (let i = 0; i < offset; i++) {
+    if (code.charCodeAt(i) === 10) {
+      line++;
+      lastLineStart = i + 1;
     }
   }
-  return mostRelevantLineNumber;
-}
+  return { line, column: offset - lastLineStart + 1 };
+};
 
-// Function to replace the incorrect line number in the error message
-export function replaceLineNumberInErrorMessage(
-  errorMessage: string,
-  realLineNumber: number
-): string {
-  const regexParseError = /Parse error on line (\d+):/;
-  const regexLexError = /Lexical error on line (\d+)/;
-  return errorMessage
-    .replace(regexParseError, `Parse error on line ${realLineNumber}:`)
-    .replace(regexLexError, `Lexical error on line ${realLineNumber}:`);
-}
-
-export function extractErrorLineText(errorMessage: string): string {
-  const regex = /Error: Parse error on line \d+:\n(.+)\n+/;
-  const match = errorMessage.match(regex);
-  if (match) {
-    return match[1].slice(3);
+export const mermaidErrorToMarkers = (error: unknown, code: string): MarkerData[] => {
+  if (!(error instanceof MermaidError)) {
+    return [];
   }
 
-  const regexLex = /Error: Lexical error on line \d+. Unrecognized text.\n(.+)\n-+/;
-  const matchLex = errorMessage.match(regexLex);
-  return matchLex ? matchLex[1].slice(3) : '';
-}
+  const markers: MarkerData[] = [];
+  for (const diag of error.diagnostics) {
+    if (!diag.range) continue;
+    const start = offsetToPosition(code, diag.range.start);
+    const end = offsetToPosition(code, Math.max(diag.range.end, diag.range.start));
+    markers.push({
+      severity: diag.severity === 'warning' ? 4 : 8,
+      message: diag.message || error.shortMessage || error.message,
+      startLineNumber: start.line,
+      startColumn: start.column,
+      endLineNumber: end.line,
+      endColumn:
+        end.line === start.line && end.column <= start.column ? start.column + 1 : end.column
+    });
+  }
+
+  if (markers.length === 0 && error.line !== undefined) {
+    const startColumn = error.column ?? 1;
+    markers.push({
+      severity: 8,
+      message: error.shortMessage || error.message || 'Syntax error',
+      startLineNumber: error.line,
+      startColumn,
+      endLineNumber: error.line,
+      endColumn: startColumn + Math.max(1, error.length ?? 1)
+    });
+  }
+
+  return markers;
+};

@@ -1,5 +1,8 @@
 engineStrict: true
 minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - mermaid
+  - '@mermaid-js/*'
 allowBuilds:
   '@mermanjs/tree-sitter-mermaid': false
 overrides:

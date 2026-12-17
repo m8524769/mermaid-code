@@ -36,8 +36,10 @@
 
   const THEMES = [
     'default',
-    'base',
     'dark',
+    'classic',
+    'classic-dark',
+    'base',
     'forest',
     'neutral',
     'neo',
@@ -47,8 +49,7 @@
     'redux-color',
     'redux-dark-color'
   ];
-  const LOOKS = ['classic', 'neo'];
-  const LAYOUTS = ['dagre', 'elk', 'tidy-tree'];
+  const LAYOUTS = ['layered', 'elk', 'tidy-tree', 'grid'];
 
   const parsedConfig = $derived.by(() => {
     try {
@@ -86,7 +87,7 @@
   };
 
   const pinConfigToCode = () => {
-    const formFields = ['theme', 'look', 'layout', 'fontFamily'] as const;
+    const formFields = ['theme', 'layout', 'fontFamily'] as const;
     const code = validatedState.current.code;
 
     // Operate on raw YAML lines to preserve nested objects and other fields
@@ -158,28 +159,6 @@
             <span
               class="shrink-0 text-yellow-500"
               title={m.config_overridden({ value: frontmatterConfig.theme })}>
-              ⚠
-            </span>
-          {/if}
-        </div>
-        <div class="flex items-center gap-2">
-          <label class="w-20 shrink-0 text-muted-foreground" for="cfg-look">
-            {m.config_look()}
-          </label>
-          <select
-            id="cfg-look"
-            class="flex-1 rounded border bg-background px-1.5 py-0.5 text-xs"
-            value={String(parsedConfig.look ?? '')}
-            onchange={(e) => setConfigField('look', e.currentTarget.value)}>
-            <option value="">{m.config_opt_auto()}</option>
-            {#each LOOKS as l}
-              <option value={l}>{l}</option>
-            {/each}
-          </select>
-          {#if isOverridden('look')}
-            <span
-              class="shrink-0 text-yellow-500"
-              title={m.config_overridden({ value: frontmatterConfig.look })}>
               ⚠
             </span>
           {/if}

@@ -14,7 +14,6 @@
   import { m } from '#lib/paraglide/messages.js';
   import { toast } from 'svelte-sonner';
   import { getRenderedSvg, validatedState } from '#lib/util/state.svelte.js';
-  import { version as FAVersion } from '@fortawesome/fontawesome-free/package.json';
   import { toBase64, toUint8Array } from 'js-base64';
   import DownloadIcon from '~icons/material-symbols/download';
   import ExternalLinkIcon from '~icons/material-symbols/open-in-new-rounded';
@@ -22,44 +21,12 @@
   import FolderIcon from '~icons/material-symbols/folder-open-outline-rounded';
   import ResetIcon from '~icons/material-symbols/restart-alt';
 
-  const FONT_AWESOME_URL = `https://cdnjs.cloudflare.com/ajax/libs/font-awesome/${FAVersion}/css/all.min.css`;
-
   type Exporter = (context: CanvasRenderingContext2D, image: HTMLImageElement) => () => void;
 
   const getExportFileName = (extension: string) => {
     const activeTab = fileState.tabs.find((t) => t.id === fileState.activeTabId);
     const stem = (activeTab?.name ?? 'mermaid-diagram').replace(/\.(mmd|mermaid)$/i, '');
     return `${stem}.${extension}`;
-  };
-
-  /**
-   * Fix text clipping in exported SVG for hand-drawn (rough) mode.
-   * svg2roughjs copies foreignObject elements but their height is often insufficient,
-   * causing text bottom edges to be cut off regardless of language.
-   */
-  const fixForeignObjectClipping = (svg: SVGSVGElement) => {
-    const foreignObjects = svg.querySelectorAll('foreignObject');
-    foreignObjects.forEach((foreignObj) => {
-      const currentHeight = parseFloat(foreignObj.getAttribute('height') || '0');
-      if (currentHeight <= 0) return;
-
-      const currentY = parseFloat(foreignObj.getAttribute('y') || '0');
-      const newHeight = currentHeight * 1.5;
-      const heightDiff = newHeight - currentHeight;
-
-      foreignObj.setAttribute('height', newHeight.toString());
-      foreignObj.setAttribute('y', (currentY - heightDiff / 2).toString());
-
-      // Ensure inner HTML elements are vertically centered within the expanded area
-      const htmlElements = foreignObj.querySelectorAll('div, span, p');
-      htmlElements.forEach((htmlEl) => {
-        const el = htmlEl as HTMLElement;
-        el.style.display = 'flex';
-        el.style.alignItems = 'center';
-        el.style.justifyContent = 'center';
-        el.style.height = '100%';
-      });
-    });
   };
 
   const getSvgElement = () => {
@@ -94,10 +61,6 @@
       svg = getSvgElement();
     }
 
-    if (validatedState.current.rough) {
-      fixForeignObjectClipping(svg);
-    }
-
     if (forCanvas) {
       // Remove external hrefs from <a> tags to prevent canvas taint
       svg.querySelectorAll('a').forEach((a) => {
@@ -115,11 +78,7 @@
       .replaceAll('<br>', '<br/>')
       .replaceAll(/<img([^>]*)>/g, (m, g: string) => `<img ${g} />`);
 
-    return forCanvas
-      ? toBase64(`<?xml version="1.0" encoding="UTF-8"?>\n${svgString}`)
-      : toBase64(
-          `<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet href="${FONT_AWESOME_URL}" type="text/css"?>\n${svgString}`
-        );
+    return toBase64(`<?xml version="1.0" encoding="UTF-8"?>\n${svgString}`);
   };
 
   // Save export bytes to the download directory (the user-chosen one, or the

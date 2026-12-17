@@ -39,15 +39,6 @@ export interface ValidatedState extends State {
 
 export type EditorMode = 'code' | 'config';
 
-export interface ErrorHash {
-  loc: {
-    first_line: number;
-    last_line: number;
-    first_column: number;
-    last_column: number;
-  };
-}
-
 export type InputType = Exclude<HTMLInputTypeAttribute, 'file'>;
 
 export interface EditorProps {
