@@ -5,6 +5,7 @@
   import { PanZoomState } from '#lib/util/panZoom.js';
   import { fileState } from '#lib/util/fileState.svelte.js';
   import {
+    inputState,
     setRenderedSvg,
     updateCode,
     updateCodeStore,
@@ -139,11 +140,20 @@
           graphDiv.setAttribute('height', '100%');
           graphDiv.style.maxWidth = '100%';
           if (bindFunctions) {
+            const boundCode = state.code;
+            const boundTabId = fileState.activeTabId;
             bindFunctions(container, {
-              source: state.code,
+              source: boundCode,
               rerender: async (nextCode) => {
-                if (fileState.activeTabId) {
-                  fileState.updateTabCode(fileState.activeTabId, nextCode);
+                if (
+                  error ||
+                  fileState.activeTabId !== boundTabId ||
+                  inputState.code !== boundCode
+                ) {
+                  return;
+                }
+                if (boundTabId) {
+                  fileState.updateTabCode(boundTabId, nextCode);
                 }
                 updateCode(nextCode);
               }
