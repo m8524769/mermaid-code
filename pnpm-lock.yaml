@@ -270,8 +270,8 @@ importers:
         specifier: ^0.56.0
         version: 0.56.0(svelte@5.61.0(@typescript-eslint/types@8.75.0))
       web-tree-sitter:
-        specifier: ^0.27.2
-        version: 0.27.2
+        specifier: ^0.27.3
+        version: 0.27.3
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
@@ -2970,8 +2970,8 @@ packages:
       jsdom:
         optional: true
 
-  web-tree-sitter@0.27.2:
-    resolution: {integrity: sha512-ZRo86GKI4aOSBAqOrPmCtriExI3xIzu1sNw/V6v3b4QGxrEmO19FGwbMNdyhw3MJLAZIw0xAV0oSpqX361eAyQ==}
+  web-tree-sitter@0.27.3:
+    resolution: {integrity: sha512-SBd9kag4k16bwomKQ/vMEEAZGsgJkIGaDErvOrCPgRM9W1pPe5C3YOnmQnvEWovAEGEVccm+qgdt3rWkD8Q0pA==}
 
   webpack-virtual-modules@0.6.2:
     resolution: {integrity: sha512-66/V2i5hQanC51vBQKPH4aI8NMAcBW59FVBs+rC7eGHupMyfn34q7rZIE+ETlJ+XTevqfUhVVBgSUNSW2flEUQ==}
@@ -5338,7 +5338,7 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  web-tree-sitter@0.27.2: {}
+  web-tree-sitter@0.27.3: {}
 
   webpack-virtual-modules@0.6.2: {}
 
