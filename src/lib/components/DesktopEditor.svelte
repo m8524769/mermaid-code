@@ -1,20 +1,18 @@
 <script lang="ts">
   import { m } from '#lib/paraglide/messages.js';
   import type { EditorProps } from '#lib/types.js';
-  import { env } from '#lib/util/env.js';
   import { inputState, validatedState } from '#lib/util/state.svelte.js';
   import { fileState } from '#lib/util/fileState.svelte.js';
   import { saveFileAs } from '#lib/util/fileSystem.js';
-  import { initEditor } from '#lib/util/monacoExtra.js';
+  import { defineMermaidThemes, registerMermaidLanguage } from '#lib/util/monacoExtra.js';
   import debounce from 'lodash-es/debounce';
   import { mode } from 'mode-watcher';
   import * as monaco from 'monaco-editor/editor';
   import 'monaco-editor/features/register.all';
   // Work around monaco-editor 0.57+'s features/register.all omitting documentSemanticTokens
-  // (needed for Tree-sitter semantic highlighting in monacoExtra.ts).
+  // (needed for Mermaid v13 semantic highlighting).
   import 'monaco-editor/editor/contrib/semanticTokens/browser/documentSemanticTokens';
   import { jsonDefaults } from 'monaco-editor/languages/features/json/register';
-  import 'monaco-editor/languages/definitions/javascript/register';
   import monacoEditorWorker from 'monaco-editor/editor/editor.worker?worker';
   import monacoJsonWorker from 'monaco-editor/languages/features/json/json.worker?worker';
   import { initVimMode, VimMode } from 'monaco-vim';
@@ -92,7 +90,7 @@
     lineNumbersMinChars: 4,
     fontFamily: editorFontFamily,
     fontLigatures: true,
-    // Enable tree-sitter semantic highlighting (see monacoExtra.ts). Default is
+    // Enable Mermaid language-service semantic highlighting. Default is
     // 'configuredByTheme'; forcing true keeps it on regardless of theme.
     'semanticHighlighting.enabled': true
   } satisfies monaco.editor.IStandaloneEditorConstructionOptions;
@@ -252,7 +250,6 @@
   const applyEditorTheme = (currentMode: typeof mode.current) => {
     if (!editor) return;
     monaco.editor.setTheme(`mermaid${currentMode === 'dark' ? '-dark' : ''}`);
-    divElement?.classList.toggle('mermaid-dark', currentMode === 'dark');
   };
 
   $effect(() => {
@@ -264,10 +261,14 @@
     'json',
     monaco.Uri.parse('internal://config.json')
   );
+  // Start models in plaintext while the Mermaid language service preloads;
+  // upgraded to handle.languageId once registerMermaid() resolves.
+  let mermaidLanguageId = 'plaintext';
+
   // Default mermaid model for draft mode (no active tab)
   const defaultMermaidModel = monaco.editor.createModel(
     '',
-    'mermaid',
+    mermaidLanguageId,
     monaco.Uri.parse('internal://mermaid.mmd')
   );
   // Per-tab models: each tab gets its own model so undo history is isolated
@@ -276,7 +277,7 @@
   const getOrCreateTabModel = (tabId: string, code: string): monaco.editor.ITextModel => {
     let model = tabModels.get(tabId);
     if (!model) {
-      model = monaco.editor.createModel(code, 'mermaid');
+      model = monaco.editor.createModel(code, mermaidLanguageId);
       tabModels.set(tabId, model);
     }
     return model;
@@ -307,19 +308,33 @@
       throw new Error('divEl is undefined');
     }
 
-    jsonDefaults.setDiagnosticsOptions({
-      validate: true,
-      enableSchemaRequest: true,
-      schemas: [
-        {
-          fileMatch: ['config.json'],
-          uri: `${env.docsUrl}/schemas/config.schema.json`
-        }
-      ]
-    });
-
-    initEditor(monaco);
+    defineMermaidThemes(monaco);
     editor = monaco.editor.create(divElement, editorOptions);
+
+    let disposed = false;
+    let languageRegistration: monaco.IDisposable | undefined;
+
+    // Load the bundled Mermaid v13 JSON schema offline for the Config tab
+    // (the remote mermaid.js.org schema URL returns 404 and is blocked by Tauri CSP).
+    void import('virtual:mermaid-config-schema')
+      .then(({ configSchema }) => {
+        if (disposed) return;
+        jsonDefaults.setDiagnosticsOptions({
+          validate: true,
+          enableSchemaRequest: false,
+          schemas: [
+            {
+              fileMatch: ['config.json'],
+              uri:
+                typeof configSchema.$id === 'string'
+                  ? configSchema.$id
+                  : 'internal://mermaid-config.schema.json',
+              schema: configSchema
+            }
+          ]
+        });
+      })
+      .catch((error: unknown) => console.error('Failed to load Mermaid config schema', error));
 
     // Monaco measures glyph width at creation time. If Fira Code finishes
     // loading afterwards (FOUT), remeasure so the cursor/selection stay aligned.
@@ -336,7 +351,10 @@
       const model = editor?.getModel();
       const position = editor?.getPosition();
       const range =
-        model && position && model.getLanguageId() === 'mermaid'
+        model &&
+        position &&
+        model.getLanguageId() === mermaidLanguageId &&
+        mermaidLanguageId !== 'plaintext'
           ? computeLigatureRange(model, position)
           : null;
       const key = range ? range.toString() : '';
@@ -346,6 +364,27 @@
         range ? [{ range, options: { inlineClassName: 'monaco-no-ligatures' } }] : []
       );
     };
+
+    // Keep the editor usable immediately while Mermaid language facets preload.
+    void registerMermaidLanguage(monaco)
+      .then((handle) => {
+        if (disposed) {
+          handle.dispose();
+          return;
+        }
+        languageRegistration = handle;
+        mermaidLanguageId = handle.languageId;
+        if (!defaultMermaidModel.isDisposed()) {
+          monaco.editor.setModelLanguage(defaultMermaidModel, handle.languageId);
+        }
+        for (const model of tabModels.values()) {
+          if (!model.isDisposed()) {
+            monaco.editor.setModelLanguage(model, handle.languageId);
+          }
+        }
+        updateLigatureDecoration();
+      })
+      .catch((error: unknown) => console.error('Failed to load Mermaid language support', error));
     editor.onDidChangeCursorPosition(updateLigatureDecoration);
     // Decorations are stored on the model, so clear ours while the outgoing
     // model is still attached (onWillChangeModel fires before detach) —
@@ -426,8 +465,10 @@
     applyVimMode(vimEnabled);
 
     return () => {
+      disposed = true;
       vimAdapter?.dispose();
       resizeObserver.disconnect();
+      languageRegistration?.dispose();
       jsonModel.dispose();
       defaultMermaidModel.dispose();
       for (const model of tabModels.values()) model.dispose();
@@ -437,7 +478,7 @@
   });
 
   $effect(() => {
-    const { errorMarkers, editorMode, code, mermaid } = validatedState.current;
+    const { editorMode, code, mermaid } = validatedState.current;
     if (!editor) {
       return;
     }
@@ -497,9 +538,6 @@
         isUpdatingFromState = false;
       }
     }
-
-    // Display/clear errors
-    monaco.editor.setModelMarkers(model, 'mermaid', errorMarkers);
   });
 </script>
 

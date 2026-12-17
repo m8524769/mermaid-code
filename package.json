@@ -77,8 +77,9 @@
   "dependencies": {
     "@fontsource-variable/recursive": "^5.3.1",
     "@mermaid-js/examples": "^13.0.0",
+    "@mermaid-js/language-service": "^13.0.0",
+    "@mermaid-js/language-service-monaco": "^13.0.0",
     "@mermaid-js/mermaid-max": "^13.0.0",
-    "@mermanjs/tree-sitter-mermaid": "^0.3.6",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-fs": "^2.8.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
@@ -100,8 +101,7 @@
     "svg-pan-zoom": "3.6.2",
     "svg2roughjs": "^3.2.3",
     "uuid": "14.0.3",
-    "virtua": "^0.56.0",
-    "web-tree-sitter": "^0.27.2"
+    "virtua": "^0.56.0"
   },
   "imports": {
     "#lib": "./src/lib/index.js",
