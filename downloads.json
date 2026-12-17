@@ -1,7 +1,7 @@
 {
-  "total": 911,
-  "totalUpdateChecks": 5473,
-  "updatedAt": "2026-12-16T14:25:13Z",
+  "total": 912,
+  "totalUpdateChecks": 5489,
+  "updatedAt": "2026-12-17T09:53:08Z",
   "days": [
     {
       "date": "2026-09-12",
@@ -1362,7 +1362,7 @@
     {
       "date": "2026-12-16",
       "count": 13,
-      "updateChecks": 36,
+      "updateChecks": 41,
       "byPlatform": {
         "macOS": 5,
         "Windows": 8
@@ -1373,6 +1373,17 @@
         "US": 3,
         "ID": 2,
         "JP": 1
+      }
+    },
+    {
+      "date": "2026-12-17",
+      "count": 1,
+      "updateChecks": 11,
+      "byPlatform": {
+        "Windows": 1
+      },
+      "byCountry": {
+        "HK": 1
       }
     }
   ]
