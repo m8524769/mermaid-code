@@ -7,6 +7,7 @@
   import * as Popover from '#lib/components/ui/popover/index.js';
   import {
     agentState,
+    isStaleSessionId,
     slices,
     type SessionEntry,
     type AgentMessage
@@ -260,6 +261,27 @@
       ? (activeSession.firstPrompt?.slice(0, 40) ?? activeSession.sessionId.slice(0, 8))
       : m.agent_new_session()
   );
+
+  // Clear a persisted activeSessionId once session listing finishes and
+  // confirms it no longer exists on disk. Otherwise the header falls back to
+  // "New session" while sendMessage() still passes the stale ID as --resume.
+  $effect(() => {
+    const folder = workingFolder;
+    const slice = slices[selectedAgentId];
+    if (
+      folder &&
+      isStaleSessionId({
+        activeSessionId,
+        liveSessionId,
+        runId,
+        isProcessing,
+        sessionsLoading: slice?.sessionsLoading ?? false,
+        loadedSessions: slice?.folderSessions[folder]
+      })
+    ) {
+      activeSessionId = null;
+    }
+  });
 
   async function pickFolder() {
     const path = await openFolderDialog();

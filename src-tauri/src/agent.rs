@@ -94,6 +94,31 @@ impl ClaudeCodeDriver {
     }
 }
 
+/// Extract a human-readable error message from a Claude Code `stream-json`
+/// `result` event when `is_error` is true.
+/// Claude Code reports errors in `errors` (array of strings, e.g. startup
+/// failures like `resume_target_not_found`) or `result` (string, e.g. API/auth
+/// errors), rather than a top-level `error` field.
+fn extract_claude_result_error(val: &Value) -> Option<String> {
+    if let Some(s) = val["error"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(s.to_string());
+    }
+    if let Some(arr) = val["errors"].as_array() {
+        let joined = arr
+            .iter()
+            .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !joined.is_empty() {
+            return Some(joined);
+        }
+    }
+    if let Some(s) = val["result"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(s.to_string());
+    }
+    None
+}
+
 impl AgentDriver for ClaudeCodeDriver {
     fn spawn_command(&mut self, config: &SessionConfig) -> Option<Command> {
         let mut args = vec![
@@ -300,10 +325,15 @@ impl AgentDriver for ClaudeCodeDriver {
                 self.streaming_text.clear();
                 self.streamed_ids.clear();
                 let is_error = val["is_error"].as_bool().unwrap_or(false);
+                let error = if is_error {
+                    extract_claude_result_error(&val)
+                } else {
+                    None
+                };
                 events.push(DriverEvent::Exit {
                     is_error,
                     cost_usd: val["total_cost_usd"].as_f64(),
-                    error: val["error"].as_str().map(str::to_string),
+                    error,
                     // Claude's exit event means the process is ending; is_final
                     // mirrors is_error so the read_loop can break on errors
                     // without needing to rewrite the event.
@@ -2691,5 +2721,78 @@ mod tests {
             Some("https://proxy.example.com")
         );
         assert_eq!(overrides.len(), 2);
+    }
+
+    #[test]
+    fn claude_result_extracts_errors_array_and_result_message() {
+        let mut driver = ClaudeCodeDriver::new();
+
+        // Startup failure (e.g. stale --resume session ID): errors[] holds the message
+        let out = driver.parse_line(
+            r#"{"type":"result","subtype":"error_during_execution","is_error":true,"total_cost_usd":0,"errors":["No conversation found with session ID: 00000000-0000-0000-0000-000000000000"]}"#,
+        );
+        assert_eq!(out.events.len(), 1);
+        match &out.events[0] {
+            DriverEvent::Exit { is_error, cost_usd, error, is_final } => {
+                assert!(*is_error);
+                assert!(*is_final);
+                assert_eq!(*cost_usd, Some(0.0));
+                assert_eq!(
+                    error.as_deref(),
+                    Some("No conversation found with session ID: 00000000-0000-0000-0000-000000000000")
+                );
+            }
+            other => panic!("expected Exit, got {other:?}"),
+        }
+
+        // API/auth failure: result string holds the message
+        let out = driver.parse_line(
+            r#"{"type":"result","subtype":"success","is_error":true,"total_cost_usd":0,"result":"API Error: 400 Model is unavailable."}"#,
+        );
+        match &out.events[0] {
+            DriverEvent::Exit { is_error, error, is_final, .. } => {
+                assert!(*is_error);
+                assert!(*is_final);
+                assert_eq!(error.as_deref(), Some("API Error: 400 Model is unavailable."));
+            }
+            other => panic!("expected Exit, got {other:?}"),
+        }
+
+        // Multiple errors joined with newline, blank entries skipped
+        let out = driver.parse_line(
+            r#"{"type":"result","is_error":true,"errors":["first error","  ","second error"]}"#,
+        );
+        match &out.events[0] {
+            DriverEvent::Exit { error, .. } => {
+                assert_eq!(error.as_deref(), Some("first error\nsecond error"));
+            }
+            other => panic!("expected Exit, got {other:?}"),
+        }
+
+        // Normal non-error result must never leak assistant text into error
+        let out = driver.parse_line(
+            r#"{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.01,"result":"Hi!"}"#,
+        );
+        match &out.events[0] {
+            DriverEvent::Exit { is_error, cost_usd, error, is_final } => {
+                assert!(!*is_error);
+                assert!(!*is_final);
+                assert_eq!(*cost_usd, Some(0.01));
+                assert_eq!(*error, None);
+            }
+            other => panic!("expected Exit, got {other:?}"),
+        }
+
+        // Empty error fields fall back to None (frontend displays generic fallback)
+        let out = driver.parse_line(
+            r#"{"type":"result","is_error":true,"error":"  ","errors":[""],"result":""}"#,
+        );
+        match &out.events[0] {
+            DriverEvent::Exit { is_error, error, .. } => {
+                assert!(*is_error);
+                assert_eq!(*error, None);
+            }
+            other => panic!("expected Exit, got {other:?}"),
+        }
     }
 }
