@@ -20,8 +20,13 @@
 
   let {
     panZoomState = new PanZoomState(),
-    shouldShowGrid = true
-  }: { panZoomState?: PanZoomState; shouldShowGrid?: boolean } = $props();
+    shouldShowGrid = true,
+    onRevealAst
+  }: {
+    panZoomState?: PanZoomState;
+    shouldShowGrid?: boolean;
+    onRevealAst?: (astId: string) => void;
+  } = $props();
   let hasRendered = false;
   let code = '';
   let config = '';
@@ -201,10 +206,45 @@
     }
   };
 
+  const handleDoubleClick = (event: MouseEvent) => {
+    if (
+      !onRevealAst ||
+      error ||
+      !container ||
+      code !== inputState.code ||
+      !(event.target instanceof Element)
+    ) {
+      return;
+    }
+    const hit = event.target.closest('[data-ast], .edgeLabel[data-id]');
+    if (!hit) {
+      return;
+    }
+    let astId = hit.getAttribute('data-ast');
+    if (!astId) {
+      // Flowchart edge labels sit in a separate SVG layer linked to `.edge` by `data-id`.
+      const edgeId = hit.getAttribute('data-id');
+      if (edgeId) {
+        astId =
+          container
+            .querySelector(`.edge[data-id="${CSS.escape(edgeId)}"][data-ast]`)
+            ?.getAttribute('data-ast') ?? null;
+      }
+    }
+    if (!astId) {
+      return;
+    }
+    window.getSelection()?.removeAllRanges();
+    onRevealAst(astId);
+  };
+
   onMount(() => {
     setupPanZoomObserver();
+    const containerEl = container;
+    containerEl?.addEventListener('dblclick', handleDoubleClick);
     return () => {
       unmounted = true;
+      containerEl?.removeEventListener('dblclick', handleDoubleClick);
       panZoomState.onPanZoomChange = undefined;
       setRenderedSvg(null);
     };

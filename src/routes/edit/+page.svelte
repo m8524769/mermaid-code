@@ -249,6 +249,7 @@
     }
   });
 
+  let editorComponent: Editor | undefined;
   let editorPane: Resizable.Pane | undefined;
   let sidebarPane: Resizable.Pane | undefined;
   let agentPane: Resizable.Pane | undefined;
@@ -394,7 +395,7 @@
                 {#snippet actions()}
                   <DiagramDocButton />
                 {/snippet}
-                <Editor />
+                <Editor bind:this={editorComponent} />
               </Card>
 
               <div class="group mt-4 flex flex-wrap justify-between gap-4 sm:mt-6 sm:gap-6">
@@ -406,7 +407,12 @@
         </Resizable.Pane>
         <Resizable.Handle class="hidden opacity-0 sm:block" />
         <Resizable.Pane minSize={15} class="relative flex h-full flex-1 flex-col overflow-hidden">
-          <View {panZoomState} shouldShowGrid={validatedState.current.grid} />
+          <View
+            {panZoomState}
+            shouldShowGrid={validatedState.current.grid}
+            onRevealAst={isPresentationMode || isEditorCollapsed
+              ? undefined
+              : (astId) => editorComponent?.revealAst(astId)} />
           <div class="absolute top-0 left-5 hidden md:block">
             {#if !isPresentationMode}
               <ToggleEditorButton

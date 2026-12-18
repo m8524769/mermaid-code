@@ -1,10 +1,15 @@
 <script lang="ts">
   import { m } from '#lib/paraglide/messages.js';
   import type { EditorProps } from '#lib/types.js';
-  import { inputState, validatedState } from '#lib/util/state.svelte.js';
+  import { inputState, updateCodeStore, validatedState } from '#lib/util/state.svelte.js';
   import { fileState } from '#lib/util/fileState.svelte.js';
   import { saveFileAs } from '#lib/util/fileSystem.js';
-  import { defineMermaidThemes, registerMermaidLanguage } from '#lib/util/monacoExtra.js';
+  import {
+    defineMermaidThemes,
+    registerMermaidLanguage,
+    revealAstNode
+  } from '#lib/util/monacoExtra.js';
+  import type { LanguageService } from '@mermaid-js/language-service';
   import debounce from 'lodash-es/debounce';
   import { mode } from 'mode-watcher';
   import * as monaco from 'monaco-editor/editor';
@@ -26,6 +31,18 @@
 
   let divElement: HTMLDivElement | undefined = $state();
   let editor: monaco.editor.IStandaloneCodeEditor | undefined;
+  let mermaidService: LanguageService | undefined;
+  let pendingRevealAstId: string | undefined;
+
+  export const revealAst = (astId: string): void => {
+    if (!editor || !mermaidService) return;
+    if (validatedState.current.editorMode !== 'code' || editor.getModel() === jsonModel) {
+      pendingRevealAstId = astId;
+      updateCodeStore({ editorMode: 'code' });
+      return;
+    }
+    revealAstNode(editor, mermaidService, astId);
+  };
 
   let errorMessageCopied = $state(false);
   const copyErrorMessage = async () => {
@@ -373,6 +390,7 @@
           return;
         }
         languageRegistration = handle;
+        mermaidService = handle.service;
         mermaidLanguageId = handle.languageId;
         if (!defaultMermaidModel.isDisposed()) {
           monaco.editor.setModelLanguage(defaultMermaidModel, handle.languageId);
@@ -466,6 +484,8 @@
 
     return () => {
       disposed = true;
+      mermaidService = undefined;
+      pendingRevealAstId = undefined;
       vimAdapter?.dispose();
       resizeObserver.disconnect();
       languageRegistration?.dispose();
@@ -537,6 +557,12 @@
       } finally {
         isUpdatingFromState = false;
       }
+    }
+
+    if (editorMode === 'code' && pendingRevealAstId && mermaidService && model !== jsonModel) {
+      const astId = pendingRevealAstId;
+      pendingRevealAstId = undefined;
+      revealAstNode(editor, mermaidService, astId);
     }
   });
 </script>
