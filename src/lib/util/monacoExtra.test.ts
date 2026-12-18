@@ -203,4 +203,30 @@ describe('resolveRevealRange', () => {
     expect(await revealText(st, 'n:s1')).toBe('Long State');
     expect(await revealText(st, 'e:s1>s2')).toBe('move');
   });
+
+  it('resolves labels defined on later node mentions without regressing bare or sequence symbols', async () => {
+    const lateFc = [
+      'flowchart TD',
+      '  A --> B',
+      '  A --> W',
+      '  B["Target Node"]',
+      '  W@{ icon: "fas:home", label: "Worker" }'
+    ].join('\n');
+    expect(await revealText(lateFc, 'n:B')).toBe('Target Node');
+    expect(await revealText(lateFc, 'n:W')).toBe('Worker');
+
+    const lateState = 'stateDiagram-v2\n  s1 --> s2\n  state "Second" as s2';
+    expect(await revealText(lateState, 'n:s2')).toBe('Second');
+
+    // Repeated bare nodes still jump to the first mention.
+    const bareFc = 'flowchart TD\n  A --> B\n  B --> C';
+    const ls = createLanguageService();
+    await ls.preload();
+    const snap = ls.update('bare.mmd', bareFc);
+    expect(resolveRevealRange(snap, 'n:B')).toEqual(snap.rangeOf('n:B'));
+
+    // Unaliased sequence participants must not pick up message strings.
+    const seq = 'sequenceDiagram\n  Alice->>Bob: Hello\n  Bob->>Alice: World';
+    expect(await revealText(seq, 'p:Alice')).toBe('Alice');
+  });
 });

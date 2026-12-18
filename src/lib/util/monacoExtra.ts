@@ -313,16 +313,12 @@ export const registerMermaidLanguage = async (
   };
 };
 
-// Resolve the best source range to select when jumping to a diagram element:
-// prefer the element's own display label so typing replaces it in place,
-// falling back to the full AST span when the element has no label.
-export const resolveRevealRange = (
+// Extract the display label range inside a single AST node span, if it has one.
+const findLabelRange = (
   snapshot: DocumentSnapshot,
-  astId: string
+  astId: string,
+  range: { start: number; end: number }
 ): { start: number; end: number } | undefined => {
-  const range = snapshot.rangeOf(astId);
-  if (!range) return undefined;
-
   const { text } = snapshot;
   let hasMacro = false;
 
@@ -372,7 +368,36 @@ export const resolveRevealRange = (
     }
   }
 
-  return range;
+  return undefined;
+};
+
+// Resolve the best source range to select when jumping to a diagram element:
+// prefer the element's own display label so typing replaces it in place,
+// falling back to the full AST span when the element has no label.
+export const resolveRevealRange = (
+  snapshot: DocumentSnapshot,
+  astId: string
+): { start: number; end: number } | undefined => {
+  const firstRange = snapshot.rangeOf(astId);
+  if (!firstRange) return undefined;
+
+  const firstLabel = findLabelRange(snapshot, astId, firstRange);
+  if (firstLabel) return firstLabel;
+
+  // Nodes referenced bare in an edge before their label is defined (e.g. `A --> B`
+  // followed by `B["Target"]`) render with the first `n:B` AST id while the label
+  // lives on a later `n:B@2` / `@3` mention.
+  if (astId.startsWith('n:') && !/@\d+$/.test(astId)) {
+    for (let n = 2; ; n++) {
+      const mentionId = `${astId}@${n}`;
+      const mentionRange = snapshot.rangeOf(mentionId);
+      if (!mentionRange) break;
+      const mentionLabel = findLabelRange(snapshot, mentionId, mentionRange);
+      if (mentionLabel) return mentionLabel;
+    }
+  }
+
+  return firstRange;
 };
 
 // Jump Monaco to the source span of a rendered Mermaid `data-ast` node.
