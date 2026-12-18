@@ -1,6 +1,8 @@
 import {
   createLanguageService,
   encodeSemanticTokens,
+  type DocumentSnapshot,
+  type LanguageService,
   type LineSemanticToken
 } from '@mermaid-js/language-service';
 import {
@@ -210,7 +212,7 @@ let linkOpenerRegistered = false;
 export const registerMermaidLanguage = async (
   monacoEditor: typeof Monaco,
   languageId = 'mermaid'
-): Promise<{ languageId: string; dispose(): void }> => {
+): Promise<{ languageId: string; service: LanguageService; dispose(): void }> => {
   if (!linkOpenerRegistered) {
     linkOpenerRegistered = true;
     monacoEditor.editor.registerLinkOpener({
@@ -302,10 +304,136 @@ export const registerMermaidLanguage = async (
 
   return {
     languageId,
+    service,
     dispose() {
       for (const disposable of [...disposables].reverse()) {
         disposable.dispose();
       }
     }
   };
+};
+
+// Extract the display label range inside a single AST node span, if it has one.
+const findLabelRange = (
+  snapshot: DocumentSnapshot,
+  astId: string,
+  range: { start: number; end: number }
+): { start: number; end: number } | undefined => {
+  const { text } = snapshot;
+  let hasMacro = false;
+
+  for (const token of snapshot.semanticTokens()) {
+    if (token.range.start < range.start) continue;
+    if (token.range.end > range.end) break;
+
+    if (token.type === 'macro') {
+      if (snapshot.astAt(token.range.start)[0] === astId) {
+        hasMacro = true;
+      }
+      continue;
+    }
+    if (token.type !== 'string') continue;
+
+    const raw = text.slice(token.range.start, token.range.end);
+    // Skip standalone quote tokens (e.g. stateDiagram's `"` around labels).
+    if (raw === '"' || raw === "'") continue;
+    // Strip syntactic leading `: ` on unquoted transition/message labels
+    // (e.g. `s1 --> s2 : move`, `API->>Reg: Get diagram definition`), while
+    // preserving literal leading colons in node or quoted labels (`A[": Warning"]`).
+    const prevChar = text[token.range.start - 1];
+    const isColonDelimitedMessage =
+      (astId.startsWith('e:') || astId.startsWith('m:')) &&
+      prevChar !== '"' &&
+      prevChar !== "'" &&
+      prevChar !== '|';
+    const colonLead = isColonDelimitedMessage ? (/^:\s*/.exec(raw)?.[0].length ?? 0) : 0;
+    const start = token.range.start + colonLead;
+    if (token.range.end > start && snapshot.astAt(start)[0] === astId) {
+      return { start, end: token.range.end };
+    }
+  }
+
+  // Flowchart v11+ shape metadata `W@{ icon: "...", label: "My Worker" }` is
+  // tokenized as `macro`; extract the `label` value when present.
+  if (hasMacro) {
+    const snippet = text.slice(range.start, range.end);
+    const match =
+      /(?:^|[{,\s])label\s*:\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^,}\r\n]+))/.exec(
+        snippet
+      );
+    if (match) {
+      const quoted = match[1] ?? match[2];
+      if (quoted !== undefined) {
+        const end = range.start + match.index + match[0].length - 1;
+        return { start: end - quoted.length, end };
+      }
+      const bare = match[3]?.trim();
+      if (bare) {
+        const colonPos = match[0].indexOf(':');
+        const valueOffset = match[0].indexOf(bare, colonPos + 1);
+        const start = range.start + match.index + valueOffset;
+        return { start, end: start + bare.length };
+      }
+    }
+  }
+
+  return undefined;
+};
+
+// Resolve the best source range to select when jumping to a diagram element:
+// prefer the element's own display label so typing replaces it in place,
+// falling back to the full AST span when the element has no label.
+export const resolveRevealRange = (
+  snapshot: DocumentSnapshot,
+  astId: string
+): { start: number; end: number } | undefined => {
+  const firstRange = snapshot.rangeOf(astId);
+  if (!firstRange) return undefined;
+
+  let bestLabel = findLabelRange(snapshot, astId, firstRange);
+
+  // Mermaid renders a node with its last labelled definition (e.g. `A --> B`
+  // followed by `B["Target"]`, or `C["First"]` overridden by `C["Second"]`),
+  // while the drawn SVG keeps the first `n:<id>` AST id.
+  if (astId.startsWith('n:') && !/@\d+$/.test(astId)) {
+    for (let n = 2; ; n++) {
+      const mentionId = `${astId}@${n}`;
+      const mentionRange = snapshot.rangeOf(mentionId);
+      if (!mentionRange) break;
+      const mentionLabel = findLabelRange(snapshot, mentionId, mentionRange);
+      if (mentionLabel) bestLabel = mentionLabel;
+    }
+  }
+
+  return bestLabel ?? firstRange;
+};
+
+// Jump Monaco to the source span of a rendered Mermaid `data-ast` node.
+// Selects single-line spans (preferring the element's label text) so the user
+// can edit in place; multi-line fallbacks place the caret on the opening line.
+export const revealAstNode = (
+  editor: Monaco.editor.IStandaloneCodeEditor,
+  service: LanguageService,
+  astId: string
+): void => {
+  const model = editor.getModel();
+  if (!model) return;
+  const range = resolveRevealRange(snapshotOf(service, model), astId);
+  if (!range) return;
+  const start = model.getPositionAt(range.start);
+  const end = model.getPositionAt(range.end);
+  if (start.lineNumber === end.lineNumber) {
+    const selection = {
+      startLineNumber: start.lineNumber,
+      startColumn: start.column,
+      endLineNumber: end.lineNumber,
+      endColumn: end.column
+    };
+    editor.setSelection(selection);
+    editor.revealRangeInCenterIfOutsideViewport(selection);
+  } else {
+    editor.setPosition(start);
+    editor.revealPositionInCenterIfOutsideViewport(start);
+  }
+  editor.focus();
 };

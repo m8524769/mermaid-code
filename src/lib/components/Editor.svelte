@@ -1,5 +1,6 @@
 <script lang="ts">
   import { m } from '#lib/paraglide/messages.js';
+  import type DesktopEditorComponent from '#lib/components/DesktopEditor.svelte';
   import { getLocale } from '#lib/paraglide/runtime.js';
   import { fileState } from '#lib/util/fileState.svelte.js';
   import {
@@ -27,6 +28,12 @@
   // of monaco-editor, so dynamically importing it *after* the NLS script is the
   // single point that guarantees the ordering. English needs no script (it is
   // the built-in default). Language changes take effect on the next launch.
+  let desktopEditorRef: DesktopEditorComponent | undefined = $state();
+
+  export const revealAst = (astId: string): void => {
+    desktopEditorRef?.revealAst(astId);
+  };
+
   const desktopEditor = (async () => {
     if (getLocale() === 'zh-CN') {
       await import('monaco-editor/nls/lang/zh-cn');
@@ -222,6 +229,6 @@
     </div>
   {/if}
   {#await desktopEditor then DesktopEditor}
-    <DesktopEditor {onUpdate} />
+    <DesktopEditor bind:this={desktopEditorRef} {onUpdate} />
   {/await}
 </div>

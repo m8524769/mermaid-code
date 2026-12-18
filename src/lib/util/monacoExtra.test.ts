@@ -1,6 +1,6 @@
 import { createLanguageService } from '@mermaid-js/language-service';
 import { describe, expect, it } from 'vitest';
-import { mergeColorSemanticTokens } from './monacoExtra';
+import { mergeColorSemanticTokens, resolveRevealRange } from './monacoExtra';
 
 const tokenize = async (code: string) => {
   const ls = createLanguageService();
@@ -158,5 +158,84 @@ describe('mergeColorSemanticTokens', () => {
       ];
       expect(mergeColorSemanticTokens([invalid], tokens)).toEqual(tokens);
     }
+  });
+});
+
+describe('resolveRevealRange', () => {
+  const revealText = async (code: string, astId: string) => {
+    const ls = createLanguageService();
+    await ls.preload();
+    const snap = ls.update('reveal.mmd', code);
+    const range = resolveRevealRange(snap, astId);
+    return range ? code.slice(range.start, range.end) : undefined;
+  };
+
+  it('prefers display label text across flowchart nodes, edges, subgraphs, and shape metadata', async () => {
+    const code = [
+      'flowchart TD',
+      '  subgraph SG["Backend Group"]',
+      '    A["Start Node"] -->|Go Next| B["Target Node"]',
+      '    W@{ icon: "fas:home", label: "My \\"Worker\\"" }',
+      '  end',
+      '  B --> C[Plain Label]',
+      '  C --> D'
+    ].join('\n');
+
+    expect(await revealText(code, 's:SG')).toBe('Backend Group');
+    expect(await revealText(code, 'n:A')).toBe('Start Node');
+    expect(await revealText(code, 'n:B')).toBe('Target Node');
+    expect(await revealText(code, 'e:A>B')).toBe('Go Next');
+    expect(await revealText(code, 'n:W')).toBe('My \\"Worker\\"');
+    expect(await revealText(code, 'n:C')).toBe('Plain Label');
+    // Elements without labels fall back to the AST span itself.
+    expect(await revealText(code, 'n:D')).toBe('D');
+    expect(await revealText(code, 'e:C>D')).toBe('C --> D');
+  });
+
+  it('extracts labels cleanly for sequence, class, and state diagrams', async () => {
+    const seq = 'sequenceDiagram\n  participant Alice as Alice Smith\n  Alice->>Bob: Hi';
+    expect(await revealText(seq, 'p:Alice')).toBe('Alice Smith');
+    expect(await revealText(seq, 'm:Alice>Bob')).toBe('Hi');
+
+    const cls = 'classDiagram\n  class Animal["Living Thing"]';
+    expect(await revealText(cls, 'n:Animal')).toBe('Living Thing');
+
+    const st = 'stateDiagram-v2\n  state "Long State" as s1\n  s1 --> s2 : move';
+    expect(await revealText(st, 'n:s1')).toBe('Long State');
+    expect(await revealText(st, 'e:s1>s2')).toBe('move');
+  });
+
+  it('resolves labels defined on later node mentions without regressing bare or sequence symbols', async () => {
+    const lateFc = [
+      'flowchart TD',
+      '  A --> B',
+      '  A --> W',
+      '  B["Target Node"]',
+      '  W@{ icon: "fas:home", label: "Worker" }',
+      '  C["First"] --> D',
+      '  C["Second"]',
+      '  E[": Warning"] -->|": Edge"| F'
+    ].join('\n');
+    expect(await revealText(lateFc, 'n:B')).toBe('Target Node');
+    expect(await revealText(lateFc, 'n:W')).toBe('Worker');
+    // Multiple labelled definitions: last label wins (matches Mermaid rendering).
+    expect(await revealText(lateFc, 'n:C')).toBe('Second');
+    // Literal leading colons inside quoted node/edge labels are preserved.
+    expect(await revealText(lateFc, 'n:E')).toBe(': Warning');
+    expect(await revealText(lateFc, 'e:E>F')).toBe(': Edge');
+
+    const lateState = 'stateDiagram-v2\n  s1 --> s2\n  state "Second" as s2';
+    expect(await revealText(lateState, 'n:s2')).toBe('Second');
+
+    // Repeated bare nodes still jump to the first mention.
+    const bareFc = 'flowchart TD\n  A --> B\n  B --> C';
+    const ls = createLanguageService();
+    await ls.preload();
+    const snap = ls.update('bare.mmd', bareFc);
+    expect(resolveRevealRange(snap, 'n:B')).toEqual(snap.rangeOf('n:B'));
+
+    // Unaliased sequence participants must not pick up message strings.
+    const seq = 'sequenceDiagram\n  Alice->>Bob: Hello\n  Bob->>Alice: World';
+    expect(await revealText(seq, 'p:Alice')).toBe('Alice');
   });
 });
