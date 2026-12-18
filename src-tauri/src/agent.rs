@@ -1915,10 +1915,11 @@ pub async fn list_folder_sessions(
             let dir = home.join(".claude").join("projects").join(key);
             let mut entries = match tokio::fs::read_dir(&dir).await {
                 Ok(e) => e,
-                Err(_) => return Ok(vec![]),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+                Err(e) => return Err(e.to_string()),
             };
             let mut sessions: Vec<(std::time::SystemTime, SessionInfo)> = vec![];
-            while let Ok(Some(entry)) = entries.next_entry().await {
+            while let Some(entry) = entries.next_entry().await.map_err(|e| e.to_string())? {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
                 if let Some(id) = name.strip_suffix(".jsonl") {
@@ -1970,19 +1971,23 @@ pub async fn list_folder_sessions(
                 .await
                 .map_err(|_| "thread/list timed out".to_string())?
                 .map_err(|_| "thread/list channel closed".to_string())?;
+            if result.is_null() {
+                return Err("Codex thread/list failed".into());
+            }
+            let data = result["data"]
+                .as_array()
+                .ok_or_else(|| "Codex thread/list returned malformed response".to_string())?;
             let mut sessions = vec![];
-            if let Some(data) = result["data"].as_array() {
-                for t in data {
-                    let Some(id) = t["id"].as_str() else { continue };
-                    // Prefer the explicit thread name (set via thread/name/set);
-                    // fall back to the auto first-message preview.
-                    let label = t["name"].as_str()
-                        .map(|s| s.trim())
-                        .filter(|s| !s.is_empty())
-                        .or_else(|| t["preview"].as_str().map(|s| s.trim()).filter(|s| !s.is_empty()))
-                        .map(|s| s.to_string());
-                    sessions.push(SessionInfo { session_id: id.to_string(), first_prompt: label });
-                }
+            for t in data {
+                let Some(id) = t["id"].as_str() else { continue };
+                // Prefer the explicit thread name (set via thread/name/set);
+                // fall back to the auto first-message preview.
+                let label = t["name"].as_str()
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| t["preview"].as_str().map(|s| s.trim()).filter(|s| !s.is_empty()))
+                    .map(|s| s.to_string());
+                sessions.push(SessionInfo { session_id: id.to_string(), first_prompt: label });
             }
             Ok(sessions)
         }

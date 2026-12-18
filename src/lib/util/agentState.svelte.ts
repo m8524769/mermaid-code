@@ -97,16 +97,14 @@ export function mergeMessage(prev: AgentMessage | undefined, next: AgentMessage)
  */
 export function isStaleSessionId(params: {
   activeSessionId: string | null;
-  liveSessionId: string | null;
   runId: string | null;
   isProcessing: boolean;
   sessionsLoading: boolean;
   loadedSessions: SessionEntry[] | undefined;
 }): boolean {
-  const { activeSessionId, liveSessionId, runId, isProcessing, sessionsLoading, loadedSessions } =
-    params;
+  const { activeSessionId, runId, isProcessing, sessionsLoading, loadedSessions } = params;
   if (!activeSessionId) return false;
-  if (runId || isProcessing || activeSessionId === liveSessionId) return false;
+  if (runId || isProcessing) return false;
   if (sessionsLoading || loadedSessions === undefined) return false;
   return !loadedSessions.some((s) => s.sessionId === activeSessionId);
 }
@@ -298,6 +296,10 @@ async function loadSessions(agentId: string, folderPath: string) {
 }
 
 function clearMessages(agentId: string) {
+  // Invalidate any in-flight history load so a late reply cannot repopulate
+  // messages after the view was cleared (e.g. switching to "New session" or
+  // auto-clearing a stale persisted session).
+  historyLoadTokens.delete(agentId);
   if (slices[agentId]) {
     slices[agentId].messages = [];
     slices[agentId].outputTokens = 0;

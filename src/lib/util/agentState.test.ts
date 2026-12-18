@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { isStaleSessionId, mergeMessage, type AgentMessage } from './agentState.svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { agentState, isStaleSessionId, mergeMessage, type AgentMessage } from './agentState.svelte';
+
+const invokeMock = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (...args: unknown[]) => invokeMock(...args)
+}));
 
 const msg = (over: Partial<AgentMessage>): AgentMessage => ({
   id: 'm1',
@@ -42,7 +47,6 @@ describe('mergeMessage', () => {
 describe('isStaleSessionId', () => {
   const base = {
     activeSessionId: 'stale-id',
-    liveSessionId: null,
     runId: null,
     isProcessing: false,
     sessionsLoading: false,
@@ -77,9 +81,38 @@ describe('isStaleSessionId', () => {
     expect(isStaleSessionId({ ...base, loadedSessions: undefined })).toBe(false);
   });
 
-  it('returns false while a run is active or matches the live session', () => {
+  it('returns false while a run is active', () => {
     expect(isStaleSessionId({ ...base, runId: 'run-1' })).toBe(false);
     expect(isStaleSessionId({ ...base, isProcessing: true })).toBe(false);
-    expect(isStaleSessionId({ ...base, liveSessionId: 'stale-id' })).toBe(false);
+  });
+});
+
+describe('clearMessages', () => {
+  it('invalidates an in-flight loadSessionHistory so a late reply cannot restore old messages', async () => {
+    let resolveHistory!: (value: unknown) => void;
+    invokeMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveHistory = resolve;
+      })
+    );
+
+    const pending = agentState.loadSessionHistory('claude-code', '/charts', 'stale-session');
+    agentState.clearMessages('claude-code');
+
+    resolveHistory([
+      {
+        role: 'assistant',
+        text: 'old transcript',
+        thinking: null,
+        tool_name: null,
+        tool_use_id: null,
+        opened_files: [],
+        selected_code: [],
+        is_error: false
+      }
+    ]);
+    await pending;
+
+    expect(agentState.getSlice('claude-code').messages).toEqual([]);
   });
 });

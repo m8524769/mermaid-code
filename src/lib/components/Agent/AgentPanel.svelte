@@ -272,7 +272,6 @@
       folder &&
       isStaleSessionId({
         activeSessionId,
-        liveSessionId,
         runId,
         isProcessing,
         sessionsLoading: slice?.sessionsLoading ?? false,
