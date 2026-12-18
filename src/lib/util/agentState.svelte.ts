@@ -89,6 +89,26 @@ export function mergeMessage(prev: AgentMessage | undefined, next: AgentMessage)
   return next;
 }
 
+/**
+ * Returns true when a persisted `activeSessionId` can be safely discarded as
+ * stale: session listing for the current `(agentId, folderPath)` has finished
+ * successfully (`loadedSessions` is defined), no run is active for this
+ * session, and the ID is absent from the authoritative list.
+ */
+export function isStaleSessionId(params: {
+  activeSessionId: string | null;
+  runId: string | null;
+  isProcessing: boolean;
+  sessionsLoading: boolean;
+  loadedSessions: SessionEntry[] | undefined;
+}): boolean {
+  const { activeSessionId, runId, isProcessing, sessionsLoading, loadedSessions } = params;
+  if (!activeSessionId) return false;
+  if (runId || isProcessing) return false;
+  if (sessionsLoading || loadedSessions === undefined) return false;
+  return !loadedSessions.some((s) => s.sessionId === activeSessionId);
+}
+
 function upsertMessage(agentId: string, msg: AgentMessage) {
   const slice = getSlice(agentId);
   const idx = slice.messages.findIndex((m) => m.id === msg.id);
@@ -276,6 +296,10 @@ async function loadSessions(agentId: string, folderPath: string) {
 }
 
 function clearMessages(agentId: string) {
+  // Invalidate any in-flight history load so a late reply cannot repopulate
+  // messages after the view was cleared (e.g. switching to "New session" or
+  // auto-clearing a stale persisted session).
+  historyLoadTokens.delete(agentId);
   if (slices[agentId]) {
     slices[agentId].messages = [];
     slices[agentId].outputTokens = 0;
