@@ -20,11 +20,11 @@ import type * as Monaco from 'monaco-editor/editor';
 import { activeScheme } from './editorThemes';
 
 // Matches CSS colors used in Mermaid `style`/`classDef` statements: hex
-// (#RGB / #RGBA / #RRGGBB / #RRGGBBAA) and rgb()/rgba(). The lookbehind avoids
-// matching word-adjacent `#abc` or `myrgb(...)`; the lookahead stops a 6-digit
-// hex from matching as a 3-digit one plus trailing hex chars.
+// (#RGB / #RGBA / #RRGGBB / #RRGGBBAA) and rgb()/rgba(). Word-char lookarounds
+// avoid matching word-adjacent `#abc`/`myrgb(...)`, invalid `#fffg`, or a
+// 6-digit hex as a 3-digit one plus trailing chars.
 const COLOR_REGEX =
-  '(?<![A-Za-z0-9_])(?:#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-fA-F])|rgba?\\([^)]*\\))';
+  '(?<![A-Za-z0-9_])(?:#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![A-Za-z0-9_])|rgba?\\([^)]*\\))';
 const COLOR_GLOBAL_REGEX = new RegExp(COLOR_REGEX, 'gi');
 
 // Parse a color literal into Monaco's IColor (channels in the 0..1 range).
@@ -120,6 +120,15 @@ export const mergeColorSemanticTokens = (
         (t) => t.character < end && t.character + t.length > start
       );
 
+      // Flowchart glues a statement-ending `;` into the preceding hex token
+      // (e.g. `color:#fff;` -> `"fff;"` variable, `#333;` -> `"333;"` number).
+      // Allow splitting off trailing `;` from variable/number tokens only.
+      const isTrailingSemicolon = (t: LineSemanticToken) =>
+        (t.type === 'variable' || t.type === 'number') &&
+        t.character >= start &&
+        t.character + t.length > end &&
+        /^;+$/.test(lineText.slice(end, t.character + t.length));
+
       // Only merge tokens the language service actually emitted; leave untokenized
       // regions (e.g. YAML frontmatter), comments, macros/directives, already-clean
       // single string tokens, and partially straddling tokens untouched.
@@ -134,14 +143,18 @@ export const mergeColorSemanticTokens = (
             t.type === 'comment' ||
             t.type === 'macro' ||
             t.character < start ||
-            t.character + t.length > end
+            (t.character + t.length > end && !isTrailingSemicolon(t))
         )
       ) {
         continue;
       }
 
+      let trailingSemicolonLength = 0;
       for (const t of overlapping) {
         dropped.add(t);
+        if (t.character + t.length > end) {
+          trailingSemicolonLength = t.character + t.length - end;
+        }
       }
       replacements.push({
         line: lineIndex,
@@ -150,6 +163,15 @@ export const mergeColorSemanticTokens = (
         type: 'string',
         modifiers: []
       });
+      if (trailingSemicolonLength > 0) {
+        replacements.push({
+          line: lineIndex,
+          character: end,
+          length: trailingSemicolonLength,
+          type: 'operator',
+          modifiers: []
+        });
+      }
     }
 
     if (replacements.length === 0) {

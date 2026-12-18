@@ -61,6 +61,49 @@ describe('mergeColorSemanticTokens', () => {
     ]);
   });
 
+  it('merges hex color literals followed by a statement-ending semicolon', async () => {
+    const code = [
+      'flowchart TD',
+      '  classDef api fill:#4A90E2,stroke:#357ABD,color:#fff;',
+      '  classDef num fill:#333;',
+      '  classDef mixed fill:#00ff00;',
+      '  A["#fff;"] --> B'
+    ].join('\n');
+
+    const tokens = await tokenize(code);
+    expect(tokens.filter((t) => t.line === 1).map((t) => [t.text, t.type])).toEqual([
+      ['classDef', 'keyword'],
+      ['api', 'class'],
+      ['fill', 'variable'],
+      ['#4A90E2', 'string'],
+      [',', 'operator'],
+      ['stroke', 'variable'],
+      ['#357ABD', 'string'],
+      [',', 'operator'],
+      ['color', 'variable'],
+      ['#fff', 'string'],
+      [';', 'operator']
+    ]);
+    expect(tokens.filter((t) => t.line === 2).map((t) => [t.text, t.type])).toEqual([
+      ['classDef', 'keyword'],
+      ['num', 'class'],
+      ['fill', 'variable'],
+      ['#333', 'string'],
+      [';', 'operator']
+    ]);
+    expect(tokens.filter((t) => t.line === 3).map((t) => [t.text, t.type])).toEqual([
+      ['classDef', 'keyword'],
+      ['mixed', 'class'],
+      ['fill', 'variable'],
+      ['#00ff00', 'string'],
+      [';', 'operator']
+    ]);
+    // Quoted label "#fff;" stays a single untouched string token
+    expect(tokens.filter((t) => t.line === 4 && t.type === 'string').map((t) => t.text)).toEqual([
+      '#fff;'
+    ]);
+  });
+
   it('leaves comments, quoted/label strings, directives, and YAML frontmatter untouched', async () => {
     const code = [
       '---',
@@ -99,8 +142,12 @@ describe('mergeColorSemanticTokens', () => {
     }
   });
 
-  it('ignores empty token streams and malformed rgb channel syntax', () => {
+  it('ignores empty token streams, invalid hex words, and malformed rgb channel syntax', () => {
     expect(mergeColorSemanticTokens(['#ff0000'], [])).toEqual([]);
+    const hexWordTokens = [
+      { line: 0, character: 1, length: 4, type: 'variable' as const, modifiers: [] }
+    ];
+    expect(mergeColorSemanticTokens(['#fffg'], hexWordTokens)).toEqual(hexWordTokens);
     for (const invalid of ['rgb(100%,0%,0%)', 'rgb(,,)', 'rgb(1,2,3,4,5)']) {
       const innerLen = invalid.length - 5;
       const tokens = [
