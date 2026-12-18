@@ -266,11 +266,7 @@
   id="view"
   bind:this={view}
   class={['h-full w-full', shouldShowGrid && `grid-bg-${mode.current}`, error && 'opacity-50']}>
-  <div
-    id="container"
-    bind:this={container}
-    class="h-full cursor-grab overflow-auto active:cursor-grabbing">
-  </div>
+  <div id="container" bind:this={container} class="h-full cursor-default overflow-auto"></div>
 </div>
 
 <style>

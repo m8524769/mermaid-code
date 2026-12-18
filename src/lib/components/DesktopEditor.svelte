@@ -37,6 +37,7 @@
   export const revealAst = (astId: string): void => {
     if (!editor || !mermaidService) return;
     if (validatedState.current.editorMode !== 'code' || editor.getModel() === jsonModel) {
+      debouncedOnUpdate.flush();
       pendingRevealAstId = astId;
       updateCodeStore({ editorMode: 'code' });
       return;

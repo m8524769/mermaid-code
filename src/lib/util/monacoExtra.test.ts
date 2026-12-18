@@ -195,6 +195,7 @@ describe('resolveRevealRange', () => {
   it('extracts labels cleanly for sequence, class, and state diagrams', async () => {
     const seq = 'sequenceDiagram\n  participant Alice as Alice Smith\n  Alice->>Bob: Hi';
     expect(await revealText(seq, 'p:Alice')).toBe('Alice Smith');
+    expect(await revealText(seq, 'm:Alice>Bob')).toBe('Hi');
 
     const cls = 'classDiagram\n  class Animal["Living Thing"]';
     expect(await revealText(cls, 'n:Animal')).toBe('Living Thing');
@@ -210,10 +211,18 @@ describe('resolveRevealRange', () => {
       '  A --> B',
       '  A --> W',
       '  B["Target Node"]',
-      '  W@{ icon: "fas:home", label: "Worker" }'
+      '  W@{ icon: "fas:home", label: "Worker" }',
+      '  C["First"] --> D',
+      '  C["Second"]',
+      '  E[": Warning"] -->|": Edge"| F'
     ].join('\n');
     expect(await revealText(lateFc, 'n:B')).toBe('Target Node');
     expect(await revealText(lateFc, 'n:W')).toBe('Worker');
+    // Multiple labelled definitions: last label wins (matches Mermaid rendering).
+    expect(await revealText(lateFc, 'n:C')).toBe('Second');
+    // Literal leading colons inside quoted node/edge labels are preserved.
+    expect(await revealText(lateFc, 'n:E')).toBe(': Warning');
+    expect(await revealText(lateFc, 'e:E>F')).toBe(': Edge');
 
     const lateState = 'stateDiagram-v2\n  s1 --> s2\n  state "Second" as s2';
     expect(await revealText(lateState, 'n:s2')).toBe('Second');

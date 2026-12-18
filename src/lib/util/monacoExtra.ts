@@ -325,10 +325,11 @@ const findLabelRange = (
   for (const token of snapshot.semanticTokens()) {
     if (token.range.start < range.start) continue;
     if (token.range.end > range.end) break;
-    if (snapshot.astAt(token.range.start)[0] !== astId) continue;
 
     if (token.type === 'macro') {
-      hasMacro = true;
+      if (snapshot.astAt(token.range.start)[0] === astId) {
+        hasMacro = true;
+      }
       continue;
     }
     if (token.type !== 'string') continue;
@@ -336,10 +337,18 @@ const findLabelRange = (
     const raw = text.slice(token.range.start, token.range.end);
     // Skip standalone quote tokens (e.g. stateDiagram's `"` around labels).
     if (raw === '"' || raw === "'") continue;
-    // Strip leading `: ` on transition/message labels (e.g. `s1 --> s2 : move`).
-    const colonLead = /^:\s*/.exec(raw)?.[0].length ?? 0;
+    // Strip syntactic leading `: ` on unquoted transition/message labels
+    // (e.g. `s1 --> s2 : move`, `API->>Reg: Get diagram definition`), while
+    // preserving literal leading colons in node or quoted labels (`A[": Warning"]`).
+    const prevChar = text[token.range.start - 1];
+    const isColonDelimitedMessage =
+      (astId.startsWith('e:') || astId.startsWith('m:')) &&
+      prevChar !== '"' &&
+      prevChar !== "'" &&
+      prevChar !== '|';
+    const colonLead = isColonDelimitedMessage ? (/^:\s*/.exec(raw)?.[0].length ?? 0) : 0;
     const start = token.range.start + colonLead;
-    if (token.range.end > start) {
+    if (token.range.end > start && snapshot.astAt(start)[0] === astId) {
       return { start, end: token.range.end };
     }
   }
@@ -381,23 +390,22 @@ export const resolveRevealRange = (
   const firstRange = snapshot.rangeOf(astId);
   if (!firstRange) return undefined;
 
-  const firstLabel = findLabelRange(snapshot, astId, firstRange);
-  if (firstLabel) return firstLabel;
+  let bestLabel = findLabelRange(snapshot, astId, firstRange);
 
-  // Nodes referenced bare in an edge before their label is defined (e.g. `A --> B`
-  // followed by `B["Target"]`) render with the first `n:B` AST id while the label
-  // lives on a later `n:B@2` / `@3` mention.
+  // Mermaid renders a node with its last labelled definition (e.g. `A --> B`
+  // followed by `B["Target"]`, or `C["First"]` overridden by `C["Second"]`),
+  // while the drawn SVG keeps the first `n:<id>` AST id.
   if (astId.startsWith('n:') && !/@\d+$/.test(astId)) {
     for (let n = 2; ; n++) {
       const mentionId = `${astId}@${n}`;
       const mentionRange = snapshot.rangeOf(mentionId);
       if (!mentionRange) break;
       const mentionLabel = findLabelRange(snapshot, mentionId, mentionRange);
-      if (mentionLabel) return mentionLabel;
+      if (mentionLabel) bestLabel = mentionLabel;
     }
   }
 
-  return firstRange;
+  return bestLabel ?? firstRange;
 };
 
 // Jump Monaco to the source span of a rendered Mermaid `data-ast` node.
