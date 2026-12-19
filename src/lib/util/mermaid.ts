@@ -1,6 +1,6 @@
 import { diagramData } from '@mermaid-js/examples';
 import mermaid from '@mermaid-js/mermaid-max';
-import type { MermaidConfig, RenderResult } from 'mermaid';
+import type { MermaidConfig, RenderResult, TextRenderResult } from 'mermaid';
 import { canonicalDiagramId } from './diagramTypes';
 import { ICON_PACKS } from './iconPacks';
 
@@ -14,6 +14,26 @@ mermaid.registerIconPacks(
 
 export const render = (config: MermaidConfig, code: string, id: string): Promise<RenderResult> =>
   mermaid.render(id, code, { config });
+
+export type AsciiCharset = 'unicode' | 'ascii';
+export type AsciiPadding = 'compact' | 'roomy';
+
+export const renderAscii = (
+  config: MermaidConfig,
+  code: string,
+  options: { charset: AsciiCharset; padding: AsciiPadding }
+): Promise<TextRenderResult> =>
+  mermaid.render('ascii-preview', code, {
+    format: 'ascii',
+    config: {
+      ...config,
+      ascii: {
+        ...config.ascii,
+        charset: options.charset,
+        padding: options.padding
+      }
+    }
+  });
 
 export const parse = (code: string) => mermaid.parse(code);
 

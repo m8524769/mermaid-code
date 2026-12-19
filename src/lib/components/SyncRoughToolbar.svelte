@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { m } from '#lib/paraglide/messages.js';
+  import AsciiPreviewDialog from '#lib/components/AsciiPreviewDialog.svelte';
   import FloatingToolbar from '#lib/components/FloatingToolbar.svelte';
+  import { Button } from '#lib/components/ui/button/index.js';
+  import { Separator } from '#lib/components/ui/separator/index.js';
   import { Toggle } from '#lib/components/ui/toggle/index.js';
+  import { m } from '#lib/paraglide/messages.js';
   import { defaultState, inputState, updateCodeStore } from '#lib/util/state.svelte.js';
+  import TextDiagramIcon from '~icons/material-symbols/article-outline-rounded';
   import RoughIcon from '~icons/material-symbols/draw-outline-rounded';
   import BackgroundIcon from '~icons/material-symbols/grid-4x4-rounded';
 
@@ -10,6 +14,8 @@
     // Handle cases where old states were saved without grid option
     updateCodeStore({ grid: defaultState.grid });
   }
+
+  let asciiOpen = $state(false);
 </script>
 
 <FloatingToolbar>
@@ -25,4 +31,16 @@
     title={m.sync_background_grid()}>
     <BackgroundIcon />
   </Toggle>
+  <Separator orientation="vertical" />
+  <Button
+    variant="ghost"
+    size="icon"
+    class="w-auto min-w-8 px-2"
+    title={m.actions_ascii_title()}
+    onclick={() => (asciiOpen = true)}
+    data-testid="preview-ascii">
+    <TextDiagramIcon />
+  </Button>
 </FloatingToolbar>
+
+<AsciiPreviewDialog bind:open={asciiOpen} />
