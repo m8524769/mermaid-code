@@ -86,7 +86,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
 
       - name: Build MCP server binary
         shell: bash
@@ -95,13 +95,13 @@ jobs:
           TARGET="${{ matrix.target }}"
           mkdir -p ../src-tauri/binaries
           if [[ "$TARGET" == "x86_64-apple-darwin" ]]; then
-            bun build --compile --target=bun-darwin-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-apple-darwin
+            bun build --compile --trim --target=bun-darwin-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-apple-darwin
           elif [[ "$TARGET" == "aarch64-apple-darwin" ]]; then
-            bun build --compile --target=bun-darwin-arm64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-aarch64-apple-darwin
+            bun build --compile --trim --target=bun-darwin-arm64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-aarch64-apple-darwin
           elif [[ "$TARGET" == "x86_64-pc-windows-msvc" ]]; then
-            bun build --compile --target=bun-windows-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-pc-windows-msvc.exe
+            bun build --compile --trim --target=bun-windows-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-pc-windows-msvc.exe
           elif [[ "$TARGET" == "x86_64-unknown-linux-gnu" ]]; then
-            bun build --compile --target=bun-linux-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-unknown-linux-gnu
+            bun build --compile --trim --target=bun-linux-x64 src/index.ts --outfile ../src-tauri/binaries/mermaid-code-mcp-x86_64-unknown-linux-gnu
           fi
 
       - name: Set version from tag

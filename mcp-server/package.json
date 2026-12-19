@@ -5,18 +5,13 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "dev": "bun run src/index.ts",
-    "build:mac-arm": "bun build --compile --target=bun-darwin-arm64 src/index.ts --outfile dist/mermaid-code-mcp-darwin-arm64",
-    "build:mac-x64": "bun build --compile --target=bun-darwin-x64 src/index.ts --outfile dist/mermaid-code-mcp-darwin-x64",
-    "build:win-x64": "bun build --compile --target=bun-windows-x64 src/index.ts --outfile dist/mermaid-code-mcp-windows-x64.exe",
-    "build:linux-x64": "bun build --compile --target=bun-linux-x64 src/index.ts --outfile dist/mermaid-code-mcp-linux-x64",
-    "build:all": "bun run build:mac-arm && bun run build:mac-x64 && bun run build:win-x64 && bun run build:linux-x64"
+    "dev": "bun run src/index.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "bun-types": "^1.4.5"
+    "bun-types": "^1.5.0"
   }
 }
