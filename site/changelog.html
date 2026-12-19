@@ -77,9 +77,9 @@
       <div class="cl-hero-top">
         <div>
           <div class="hero-spec-line" style="margin-bottom:10px">
-            <span style="color:var(--coral)">LATEST · v0.10.0</span>
+            <span style="color:var(--coral)">LATEST · v0.11.0</span>
             <span class="hero-spec-sep">·</span>
-            <span>67 RELEASES</span>
+            <span>68 RELEASES</span>
           </div>
           <h1>Changelog</h1>
           <p>All notable changes to Mermaid Code are documented here.</p>
@@ -92,6 +92,31 @@
       </div>
 
       <div class="timeline">
+<article class="release-node" id="v0.11.0">
+  <div class="draft-frame">
+    <div class="draft-frame-inner release-card">
+      <div class="release-header">
+        <a class="release-ver" href="#v0.11.0">v0.11.0</a>
+        <time class="release-date" datetime="2026-12-19">2026-12-19</time>
+      </div>
+      <h3 class="cat-added">Added</h3>
+<ul>
+<li><strong>Double-click a diagram element to jump to its source</strong>: double-clicking a node, edge, or sequence message in the preview highlights its label in the code editor, making large diagrams much easier to navigate and edit.</li>
+<li><strong>Smarter Mermaid code editor</strong>: powered by Mermaid v13&#39;s new language service, the editor now offers hover explanations, jump-to-definition, find references, and rename across a diagram, along with smarter autocomplete.</li>
+</ul>
+<h3 class="cat-changed">Changed</h3>
+<ul>
+<li><strong>Updated Mermaid to 13.0.0</strong>: dramatically faster diagram rendering powered by Mermaid v13&#39;s rewritten engine, refreshed <code>default</code> and <code>dark</code> themes (the previous v12 style is now <code>classic</code> and <code>classic-dark</code>, replacing the separate Look option), and new <code>layered</code> and <code>grid</code> layouts — see <a href="https://mermaid.js.org/v13/">Mermaid v13 vs v12</a> and the <a href="https://github.com/mermaid-js/mermaid/releases/tag/mermaid%4013.0.0">13.0.0 release notes</a>.</li>
+</ul>
+<h3 class="cat-fixed">Fixed</h3>
+<ul>
+<li><strong>Editor completions and hover popups no longer clip</strong>: autocomplete lists, hover cards, and context menus can now extend past the narrow editor pane instead of getting cut off.</li>
+<li><strong>More reliable AI chat recovery and clearer Claude Code errors</strong>: if your previous conversation is no longer available, the AI agent panel now starts a new session cleanly instead of failing when you send a message. When Claude Code runs into an error, the panel now shows the actual reason instead of a generic error message.</li>
+</ul>
+
+    </div>
+  </div>
+</article>
 <article class="release-node" id="v0.10.0">
   <div class="draft-frame">
     <div class="draft-frame-inner release-card">

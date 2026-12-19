@@ -2,6 +2,22 @@
 
 All notable changes to Mermaid Code are documented here.
 
+## [v0.11.0] - 2026-12-19
+
+### Added
+
+- **Double-click a diagram element to jump to its source**: double-clicking a node, edge, or sequence message in the preview highlights its label in the code editor, making large diagrams much easier to navigate and edit.
+- **Smarter Mermaid code editor**: powered by Mermaid v13's new language service, the editor now offers hover explanations, jump-to-definition, find references, and rename across a diagram, along with smarter autocomplete.
+
+### Changed
+
+- **Updated Mermaid to 13.0.0**: dramatically faster diagram rendering powered by Mermaid v13's rewritten engine, refreshed `default` and `dark` themes (the previous v12 style is now `classic` and `classic-dark`, replacing the separate Look option), and new `layered` and `grid` layouts — see [Mermaid v13 vs v12](https://mermaid.js.org/v13/) and the [13.0.0 release notes](https://github.com/mermaid-js/mermaid/releases/tag/mermaid%4013.0.0).
+
+### Fixed
+
+- **Editor completions and hover popups no longer clip**: autocomplete lists, hover cards, and context menus can now extend past the narrow editor pane instead of getting cut off.
+- **More reliable AI chat recovery and clearer Claude Code errors**: if your previous conversation is no longer available, the AI agent panel now starts a new session cleanly instead of failing when you send a message. When Claude Code runs into an error, the panel now shows the actual reason instead of a generic error message.
+
 ## [v0.10.0] - 2026-12-14
 
 ### Added
