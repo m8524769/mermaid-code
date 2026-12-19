@@ -22,12 +22,14 @@
   <Toggle
     bind:pressed={() => inputState.rough, (rough) => updateCodeStore({ rough })}
     size="sm"
+    class="size-8 px-0"
     title={m.sync_hand_drawn()}>
     <RoughIcon />
   </Toggle>
   <Toggle
     bind:pressed={() => inputState.grid ?? defaultState.grid, (grid) => updateCodeStore({ grid })}
     size="sm"
+    class="size-8 px-0"
     title={m.sync_background_grid()}>
     <BackgroundIcon />
   </Toggle>
@@ -35,7 +37,6 @@
   <Button
     variant="ghost"
     size="icon"
-    class="w-auto min-w-8 px-2"
     title={m.actions_ascii_title()}
     onclick={() => (asciiOpen = true)}
     data-testid="preview-ascii">

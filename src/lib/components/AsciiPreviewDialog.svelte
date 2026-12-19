@@ -66,7 +66,9 @@
 
     let parsedConfig: MermaidConfig;
     try {
-      parsedConfig = JSON.parse(configRaw || '{}') as MermaidConfig;
+      const raw: unknown = JSON.parse(configRaw || '{}');
+      parsedConfig =
+        raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as MermaidConfig) : {};
     } catch {
       parsedConfig = {};
     }
