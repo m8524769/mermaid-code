@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getSampleDiagrams } from './mermaid';
+import { getSampleDiagrams, renderAscii } from './mermaid';
 
 describe('getSampleDiagrams', () => {
   const samples = getSampleDiagrams();
@@ -19,5 +19,25 @@ describe('getSampleDiagrams', () => {
     for (const [, { name, examples }] of Object.entries(samples)) {
       expect(examples[0].isDefault, `${name} should have its default example first`).toBe(true);
     }
+  });
+});
+
+describe('renderAscii', () => {
+  const sample = 'flowchart LR\n  A[Client] --> B[Server]';
+
+  it('renders unicode box-drawing characters by default', async () => {
+    const res = await renderAscii({}, sample, { charset: 'unicode', padding: 'compact' });
+    expect(res.text).toContain('┌');
+    expect(res.text).toContain('Client');
+    expect(res.text).toContain('Server');
+    expect(res.columns).toBeGreaterThan(0);
+    expect(res.rows).toBe(3);
+  });
+
+  it('switches between ascii charset and roomy padding', async () => {
+    const res = await renderAscii({}, sample, { charset: 'ascii', padding: 'roomy' });
+    expect(res.text).toContain('+');
+    expect(res.text).not.toContain('┌');
+    expect(res.rows).toBeGreaterThan(3);
   });
 });
