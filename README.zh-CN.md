@@ -64,10 +64,9 @@ brew install --cask mermaid-code
 
 ### 代码编辑器
 
-- Tree-sitter 语法高亮 —— 覆盖所有图表类型的精准语义高亮，基于 [@mermanjs/tree-sitter-mermaid](https://github.com/Latias94/merman/tree/main/distribution/tree-sitter-mermaid)
+- 双击定位源码 —— 在预览中双击节点、连线或消息，直接定位并选中代码编辑器中对应的文本
 - 颜色预览色块 —— 为 `style` / `classDef` 中的颜色显示行内色块，点击即可取色编辑
 - Vim 模式 —— 可通过状态栏中的 VIM ON/OFF 切换
-- 关键字自动补全 —— 根据图表类型提供智能建议
 
 ### 配置面板
 

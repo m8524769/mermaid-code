@@ -65,4 +65,4 @@ Client configurations:
 
 - **AI-first workflow**: Built-in Claude Code, Codex, and Antigravity sidebar with per-folder session history and inline follow-up questions; automatic preview reload when external agents modify files on disk (preserving pan/zoom).
 - **Local file manager**: Open any folder as a file tree or live SVG thumbnail grid with subfolder filtering, drag & drop, OS "Open with" support for `.mmd` / `.mermaid`, multi-tab restore per folder, auto-save, and quit guard.
-- **Editor & styling**: Syntax highlighting for all Mermaid diagram types, diagram-aware keyword autocomplete, click-to-edit inline color swatches, Vim mode, visual config panel (theme, look, layout, font) with **Pin to code**, and built-in offline icon packs (SVG Logos & Font Awesome).
+- **Editor & styling**: Semantic syntax highlighting, smart autocomplete, inline errors, hover docs, jump-to-definition, find references, rename, double-click diagram elements to jump to source, click-to-edit inline color swatches, Vim mode, visual config panel (theme, layout, font) with **Pin to code**, and built-in offline icon packs (SVG Logos & Font Awesome).
