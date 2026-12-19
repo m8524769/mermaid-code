@@ -346,7 +346,22 @@
   }
 
   let inputText = $state('');
+  let inputEl = $state<HTMLTextAreaElement | null>(null);
   let sending = $state(false);
+
+  const promptExamples = $derived([
+    m.agent_prompt_example_style(),
+    m.agent_prompt_example_explain(),
+    m.agent_prompt_example_architecture()
+  ]);
+
+  function applyPromptExample(prompt: string) {
+    inputText = prompt;
+    tick().then(() => {
+      inputEl?.focus();
+      inputEl?.setSelectionRange(prompt.length, prompt.length);
+    });
+  }
   let imeSkipNextEnter = false;
   let pendingFirstMessage: string | null = null;
   let liveSessionId: string | null = null;
@@ -816,7 +831,7 @@
           <Button
             size="sm"
             variant="ghost"
-            class="h-6 max-w-32 gap-1 px-1.5 text-xs"
+            class="h-6 max-w-40 gap-1 px-1.5 text-xs"
             title={workingFolder ?? m.select_folder()}>
             <span class="truncate">{folderName}</span>
           </Button>
@@ -1005,7 +1020,8 @@
         if (e.key === 'Enter') handleLinkClick(e, e.target);
       }}>
       {#if messages.length === 0}
-        <div class="flex flex-1 flex-col items-center justify-center gap-3 text-center select-none">
+        <div
+          class="flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center select-none">
           {#each [selectedAgentEmptyStateIcon] as AgentIcon}
             <AgentIcon class={['opacity-40', selectedAgentEmptyStateIconClass]} />
           {/each}
@@ -1021,7 +1037,34 @@
               {/if}
             </p>
           </div>
+          {#if !workingFolder}
+            <button
+              type="button"
+              onclick={pickFolder}
+              class="flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground transition-colors hover:bg-primary/70">
+              <FolderOpenIcon class="size-4" />
+              {m.select_folder()}
+            </button>
+          {/if}
         </div>
+        {#if workingFolder && !activeSessionId && cliAvailable !== false}
+          <div class="flex shrink-0 flex-col items-start gap-1.5 px-2 pb-2 select-none">
+            {#each promptExamples as example (example)}
+              <button
+                type="button"
+                disabled={cliAvailable !== true}
+                onclick={() => applyPromptExample(example)}
+                class="group flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-border/60 bg-muted/35 px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40">
+                <span>{example}</span>
+                <span
+                  class="shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5 group-hover:text-muted-foreground"
+                  aria-hidden="true">
+                  ↗
+                </span>
+              </button>
+            {/each}
+          </div>
+        {/if}
       {:else}
         <VList
           bind:this={vlist}
@@ -1433,6 +1476,7 @@
     <!-- Input -->
     <div class="flex gap-1 border-t border-muted p-2">
       <textarea
+        bind:this={inputEl}
         bind:value={inputText}
         placeholder={workingFolder ? m.agent_input_placeholder() : m.agent_select_folder_first()}
         rows="1"
