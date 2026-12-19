@@ -40,7 +40,7 @@ echo "Building MCP server for $TAURI_TARGET..."
 
 cd mcp-server
 bun install --frozen-lockfile 2>/dev/null || bun install
-bun build --compile --target="$BUN_TARGET" src/index.ts --outfile "../$OUTFILE"
+bun build --compile --trim --target="$BUN_TARGET" src/index.ts --outfile "../$OUTFILE"
 cd ..
 
 echo "MCP server binary built: $OUTFILE"
