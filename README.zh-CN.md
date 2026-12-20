@@ -65,6 +65,7 @@ brew install --cask mermaid-code
 ### 代码编辑器
 
 - 双击定位源码 —— 在预览中双击节点、连线或消息，直接定位并选中代码编辑器中对应的文本
+- ASCII 图预览与复制 —— 一键将图表渲染为 Unicode 或纯 ASCII 字符图并复制
 - 颜色预览色块 —— 为 `style` / `classDef` 中的颜色显示行内色块，点击即可取色编辑
 - Vim 模式 —— 可通过状态栏中的 VIM ON/OFF 切换
 

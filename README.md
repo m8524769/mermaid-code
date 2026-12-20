@@ -71,6 +71,7 @@ brew install --cask mermaid-code
 ### Editor
 
 - **Double-click to jump to source** — double-click a node, edge, or message in the preview to highlight its label in the code editor
+- **ASCII diagram preview & copy** — render diagrams as Unicode or pure ASCII text and copy in one click
 - **Color preview swatches** — inline color chips with a click-to-edit picker for `style` / `classDef` colors
 - **Vim mode** — toggle with the VIM ON/OFF button in the status bar
 
