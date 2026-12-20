@@ -2,6 +2,17 @@
 
 All notable changes to Mermaid Code are documented here.
 
+## [v0.11.1] - 2026-12-20
+
+### Added
+
+- **ASCII diagram preview and copy**: click the new **ASCII Diagram** button in the bottom-left canvas toolbar to preview your diagram as plain text, switch between `Unicode` / `ASCII` characters and `Compact` / `Roomy` spacing, and copy it in one click.
+- **Starter prompts and quick folder picker in the AI agent panel**: new chats now show clickable prompt suggestions that fill the message box for you, and when no working folder is set yet, a **Select working folder** button is shown right in the empty state.
+
+### Changed
+
+- **Minor UI polish**: updated the **MCP Server** menu item with the MCP logo icon, and unified button sizing across the canvas floating toolbars.
+
 ## [v0.11.0] - 2026-12-19
 
 ### Added
