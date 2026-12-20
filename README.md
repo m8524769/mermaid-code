@@ -93,7 +93,7 @@ Mermaid Code includes a built-in [MCP](https://modelcontextprotocol.io) server t
 **Enable the MCP server:**
 Open Mermaid Code → click the menu icon → toggle **MCP Server** on. The server starts on `http://localhost:37079/mcp`. (No need to install Node.js or Python environment on your machine)
 
-**Configure your MCP client** (e.g. Claude Code, Cursor, Windsurf):
+**Configure your MCP client** (e.g. Antigravity, Cursor, or any standard HTTP MCP client):
 
 ```json
 {
@@ -109,7 +109,7 @@ Open Mermaid Code → click the menu icon → toggle **MCP Server** on. The serv
 For Claude Code:
 
 ```sh
-claude mcp add --transport http mermaid-code-mcp http://localhost:37079/mcp
+claude mcp add --transport http --scope user mermaid-code-mcp http://localhost:37079/mcp
 ```
 
 **Available tools:**
@@ -151,26 +151,24 @@ claude mcp add --transport http mermaid-code-mcp http://localhost:37079/mcp
 
 ---
 
-## Development Requirements
+## Development
 
-- [Node.js](https://nodejs.org/en/) ≥ 24
-- [pnpm](https://pnpm.io/) — install with `corepack enable pnpm`
-- [Rust](https://rustup.rs/) — required for Tauri desktop build
+### Prerequisites
 
-### Desktop Development
+- [Node.js](https://nodejs.org/en/) — version specified in [`.node-version`](.node-version) (see `engines.node` in [`package.json`](package.json))
+- [pnpm](https://pnpm.io/installation) — version specified in `packageManager` in [`package.json`](package.json)
+- [Rust](https://rustup.rs/) and [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/)
+- [Bun](https://bun.sh/) — required to build the bundled MCP server sidecar
+
+### Run & Build
 
 ```sh
-source ~/.cargo/env   # load Rust toolchain if needed
+pnpm install
+pnpm build:mcp   # required once before running or building Tauri
 pnpm tauri:dev
 ```
 
-### Desktop Build
-
-```sh
-pnpm tauri:build
-```
-
-Build with MCP server binary included:
+To build the desktop installer (including the MCP server sidecar):
 
 ```sh
 pnpm tauri:build:full

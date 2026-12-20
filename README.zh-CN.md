@@ -87,7 +87,7 @@ Mermaid Code 内置了一个完整的 [MCP](https://modelcontextprotocol.io) 服
 **如何启用 MCP 服务器：**
 打开 Mermaid Code → 点击左上角的菜单按钮 → 切换 **MCP Server** 状态为打开，随后 MCP 服务器将启动并监听 `http://localhost:37079/mcp`。（无需在您的机器上安装 Node.js 或 Python 环境）
 
-**配置 MCP 客户端**（例如 Claude Code，Cursor，Windsurf）：
+**配置 MCP 客户端**（例如 Antigravity、Cursor 或任意标准 HTTP MCP 客户端）：
 
 ```json
 {
@@ -100,10 +100,10 @@ Mermaid Code 内置了一个完整的 [MCP](https://modelcontextprotocol.io) 服
 }
 ```
 
-Claude Code 也可通过命令行配置：
+Claude Code 可通过命令行配置：
 
 ```sh
-claude mcp add --transport http mermaid-code-mcp http://localhost:37079/mcp
+claude mcp add --transport http --scope user mermaid-code-mcp http://localhost:37079/mcp
 ```
 
 **可用工具：**
@@ -145,23 +145,27 @@ claude mcp add --transport http mermaid-code-mcp http://localhost:37079/mcp
 
 ---
 
-## 开发环境要求
+## 本地开发与构建
 
-- [Node.js](https://nodejs.org/en/) ≥ 24
-- [pnpm](https://pnpm.io/) —— 通过 `corepack enable pnpm` 安装
-- [Rust](https://rustup.rs/) —— 用于构建 Tauri 桌面应用
+### 环境要求
 
-### 启动 dev 环境
+- [Node.js](https://nodejs.org/en/) —— 版本见 [`.node-version`](.node-version)（对应 [`package.json`](package.json) 中的 `engines.node`）
+- [pnpm](https://pnpm.io/installation) —— 版本见 [`package.json`](package.json) 中的 `packageManager`
+- [Rust](https://rustup.rs/) 及 [Tauri 平台依赖](https://v2.tauri.app/start/prerequisites/)
+- [Bun](https://bun.sh/) —— 用于编译内置 MCP 服务器二进制文件
+
+### 启动与构建
 
 ```sh
-source ~/.cargo/env   # 若需加载 Rust 工具链
+pnpm install
+pnpm build:mcp   # 首次运行或构建 Tauri 前必须执行一次
 pnpm tauri:dev
 ```
 
-### 本地构建
+构建完整桌面安装包（包含 MCP 服务器）：
 
 ```sh
-pnpm tauri:build
+pnpm tauri:build:full
 ```
 
 ---
