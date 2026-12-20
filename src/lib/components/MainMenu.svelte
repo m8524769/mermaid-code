@@ -8,12 +8,12 @@
   import { mode, setMode } from 'mode-watcher';
   import type { Component, Snippet } from 'svelte';
   import { onMount } from 'svelte';
+  import McpIcon from '~icons/custom/mcp';
   import MermaidTailIcon from '~icons/custom/mermaid-tail';
   import BookIcon from '~icons/material-symbols/book-2-outline-rounded';
   import ContrastIcon from '~icons/material-symbols/contrast';
   import MenuIcon from '~icons/material-symbols/menu-rounded';
   import CommunityIcon from '~icons/material-symbols/person-play-outline-rounded';
-  import ServerIcon from '~icons/material-symbols/lan-outline-rounded';
   import TranslateIcon from '~icons/material-symbols/translate';
 
   import { mcpState } from '#lib/util/mcpState.svelte.js';
@@ -89,7 +89,7 @@
     {
       href: '#',
       class: 'border-b-0',
-      icon: ServerIcon,
+      icon: McpIcon,
       isSectionEnd: false,
       label: m.menu_mcp_server(),
       renderer: mcpMenuItem
@@ -173,7 +173,7 @@
     role="button"
     tabindex="0">
     <span class="flex items-center gap-2">
-      <ServerIcon />
+      <McpIcon />
       <span>
         {m.menu_mcp_server()}
         {#if mcpState.enabled}
