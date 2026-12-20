@@ -9,6 +9,7 @@
   import { copyToClipboard } from '#lib/util/util.js';
   import type { MermaidConfig } from 'mermaid';
   import { toast } from 'svelte-sonner';
+  import { scale } from 'svelte/transition';
   import TextDiagramIcon from '~icons/material-symbols/article-outline-rounded';
   import CheckIcon from '~icons/material-symbols/check-rounded';
   import CopyIcon from '~icons/material-symbols/content-copy-outline-rounded';
@@ -160,11 +161,17 @@
         disabled={!text || isRendering}
         onclick={handleCopy}
         data-testid="copy-ascii-text">
-        {#if copied}
-          <CheckIcon />
-        {:else}
-          <CopyIcon />
-        {/if}
+        <div class="grid">
+          {#key copied}
+            <span transition:scale class="col-start-1 row-start-1">
+              {#if copied}
+                <CheckIcon />
+              {:else}
+                <CopyIcon />
+              {/if}
+            </span>
+          {/key}
+        </div>
         {m.copy()}
       </Button>
     </div>
