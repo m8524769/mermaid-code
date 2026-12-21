@@ -1729,7 +1729,8 @@ pub(crate) fn apply_shell_env(cmd: &mut Command, shell_env: Option<&ShellEnv>) {
 /// Called once at startup on non-Windows; result cached in AgentManager.
 #[cfg(not(target_os = "windows"))]
 pub async fn capture_shell_env() -> Option<ShellEnv> {
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
+    let default_shell = if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" };
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| default_shell.to_string());
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let start_marker = format!("__MC_ENV_START_{nonce}__");
     let end_marker = format!("__MC_ENV_END_{nonce}__");

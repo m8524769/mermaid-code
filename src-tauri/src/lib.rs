@@ -12,6 +12,8 @@ mod agent;
 pub mod acp;
 
 struct OpenedFiles(Mutex<Vec<String>>);
+#[cfg(target_os = "linux")]
+struct LinuxClipboard(Mutex<Option<arboard::Clipboard>>);
 pub(crate) struct McpServerState(pub tokio::sync::Mutex<Option<mcp::McpServer>>);
 struct MenuHandles {
     file: Submenu<tauri::Wry>,
@@ -124,7 +126,10 @@ async fn get_mcp_port(app: tauri::AppHandle) -> Option<u16> {
 }
 
 #[tauri::command]
-fn copy_image_to_clipboard(png_base64: String) -> Result<(), String> {
+fn copy_image_to_clipboard(
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] app: tauri::AppHandle,
+    png_base64: String,
+) -> Result<(), String> {
     use arboard::{Clipboard, ImageData};
     use base64::{engine::general_purpose::STANDARD, Engine};
     use image::GenericImageView;
@@ -139,10 +144,33 @@ fn copy_image_to_clipboard(png_base64: String) -> Result<(), String> {
         height: height as usize,
         bytes: Cow::Owned(rgba.into_raw()),
     };
-    Clipboard::new()
-        .map_err(|e| e.to_string())?
-        .set_image(image_data)
-        .map_err(|e| e.to_string())
+    // On Linux, dropping the last arboard::Clipboard drops X11/Wayland selection
+    // ownership so the copied image disappears immediately unless a clipboard
+    // manager takes over. Keep a shared instance alive in Tauri state instead.
+    #[cfg(target_os = "linux")]
+    {
+        let state = app.state::<LinuxClipboard>();
+        let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+        if guard.is_none() {
+            *guard = Some(Clipboard::new().map_err(|e| e.to_string())?);
+        }
+        let res = guard
+            .as_mut()
+            .unwrap()
+            .set_image(image_data)
+            .map_err(|e| e.to_string());
+        if res.is_err() {
+            *guard = None;
+        }
+        res
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Clipboard::new()
+            .map_err(|e| e.to_string())?
+            .set_image(image_data)
+            .map_err(|e| e.to_string())
+    }
 }
 
 fn filter_mmd_paths(paths: Vec<std::path::PathBuf>) -> Vec<String> {
@@ -219,16 +247,19 @@ fn resolve_locale(app: &tauri::AppHandle) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(OpenedFiles(Mutex::new(vec![])))
         .manage(McpServerState(tokio::sync::Mutex::new(None)))
-        .manage(agent::AgentManagerState(tokio::sync::Mutex::new(agent::AgentManager::default())))
+        .manage(agent::AgentManagerState(tokio::sync::Mutex::new(agent::AgentManager::default())));
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(LinuxClipboard(Mutex::new(None)));
+    builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // Focus the main window when a second instance is launched
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focus();
             }
-            // Forward file paths from the new instance's args (Windows already running)
+            // Forward file paths from the new instance's args (Windows/Linux already running)
             let paths: Vec<std::path::PathBuf> = args
                 .into_iter()
                 .skip(1)
@@ -413,8 +444,12 @@ pub fn run() {
 
             #[cfg(target_os = "macos")]
             let menu = Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu, &help_menu])?;
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "windows")]
             let menu = Menu::with_items(app, &[&file_menu, &edit_menu, &view_menu, &window_menu, &help_menu])?;
+            // On Linux GTK3, muda does not support the predefined Window items
+            // (minimize/maximize/bring_all_to_front), which would leave an empty Window menu.
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            let menu = Menu::with_items(app, &[&file_menu, &edit_menu, &view_menu, &help_menu])?;
 
             app.set_menu(menu)?;
             app.on_menu_event(|app, event| {
@@ -446,13 +481,22 @@ pub fn run() {
                     state.0.lock().await.set_shell_env(env);
                 });
             }
-            // Windows: handle files passed as CLI args on first launch ("Open with")
-            #[cfg(windows)]
+            // Windows & Linux: handle files passed as CLI args on first launch ("Open with")
+            #[cfg(not(target_os = "macos"))]
             {
                 let paths: Vec<std::path::PathBuf> = std::env::args()
                     .skip(1)
                     .map(std::path::PathBuf::from)
                     .filter(|p| p.exists())
+                    .map(|p| {
+                        #[cfg(target_os = "linux")]
+                        if !p.is_absolute() {
+                            return std::fs::canonicalize(&p)
+                                .or_else(|_| std::env::current_dir().map(|d| d.join(&p)))
+                                .unwrap_or(p);
+                        }
+                        p
+                    })
                     .collect();
                 let filtered = filter_mmd_paths(paths);
                 if !filtered.is_empty() {
@@ -488,6 +532,10 @@ pub fn run() {
                     .collect();
                 for rt in runtimes {
                     rt.shutdown_sync();
+                }
+                #[cfg(target_os = "linux")]
+                if let Ok(mut guard) = app.state::<LinuxClipboard>().0.lock() {
+                    let _ = guard.take();
                 }
             }
             // macOS: handle files opened via Finder / "Open with"
