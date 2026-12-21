@@ -270,8 +270,8 @@ importers:
         specifier: 14.0.3
         version: 14.0.3
       virtua:
-        specifier: ^0.56.0
-        version: 0.56.0(svelte@5.61.1(@typescript-eslint/types@8.76.0))
+        specifier: ^0.56.1
+        version: 0.56.1(svelte@5.61.1(@typescript-eslint/types@8.76.0))
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
@@ -2887,8 +2887,8 @@ packages:
   vfile@6.0.3:
     resolution: {integrity: sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q==}
 
-  virtua@0.56.0:
-    resolution: {integrity: sha512-KwXPzgT98ZsBn6qhv+OQDnsp7D/UvGmfkaa1dsOF7RGXef7LdlAHdYo0SxOMPQhHlZQBZnOZxjE1uvvBVKLF6Q==}
+  virtua@0.56.1:
+    resolution: {integrity: sha512-pCKkmsGmflf0V9ZdTsDbSDiHAKJb7Etdcmso7guwOiOUKibqawnjURlBHFRPbW+wAA/dEgy05z+kJ7eyYzUnjg==}
     peerDependencies:
       '@angular/common': '>=20.0.0'
       '@angular/core': '>=20.0.0'
@@ -5218,7 +5218,7 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  virtua@0.56.0(svelte@5.61.1(@typescript-eslint/types@8.76.0)):
+  virtua@0.56.1(svelte@5.61.1(@typescript-eslint/types@8.76.0)):
     optionalDependencies:
       svelte: 5.61.1(@typescript-eslint/types@8.76.0)
 

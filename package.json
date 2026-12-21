@@ -101,7 +101,7 @@
     "svg-pan-zoom": "3.6.2",
     "svg2roughjs": "^3.2.3",
     "uuid": "14.0.3",
-    "virtua": "^0.56.0"
+    "virtua": "^0.56.1"
   },
   "imports": {
     "#lib": "./src/lib/index.js",
