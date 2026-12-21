@@ -488,6 +488,15 @@ pub fn run() {
                     .skip(1)
                     .map(std::path::PathBuf::from)
                     .filter(|p| p.exists())
+                    .map(|p| {
+                        #[cfg(target_os = "linux")]
+                        if !p.is_absolute() {
+                            return std::fs::canonicalize(&p)
+                                .or_else(|_| std::env::current_dir().map(|d| d.join(&p)))
+                                .unwrap_or(p);
+                        }
+                        p
+                    })
                     .collect();
                 let filtered = filter_mmd_paths(paths);
                 if !filtered.is_empty() {
