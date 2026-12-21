@@ -62,9 +62,10 @@ export const updateState = {
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('stop_mcp_server').catch(() => {});
     await pendingUpdate.install();
-    // On macOS, install() doesn't relaunch automatically — do it manually
+    // On macOS and Linux, install() doesn't relaunch automatically — do it manually
     const { platform } = await import('@tauri-apps/plugin-os');
-    if ((await platform()) === 'macos') {
+    const os = await platform();
+    if (os === 'macos' || os === 'linux') {
       const { relaunch } = await import('@tauri-apps/plugin-process');
       await relaunch();
     }
