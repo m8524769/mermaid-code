@@ -13,7 +13,7 @@
   import { openFolderDialog, writeBinaryFile, confirmDialog } from '#lib/util/fileSystem.js';
   import { m } from '#lib/paraglide/messages.js';
   import { toast } from 'svelte-sonner';
-  import { getRenderedSvg, validatedState } from '#lib/util/state.svelte.js';
+  import { getRenderedSvg } from '#lib/util/state.svelte.js';
   import { toBase64, toUint8Array } from 'js-base64';
   import DownloadIcon from '~icons/material-symbols/download';
   import ExternalLinkIcon from '~icons/material-symbols/open-in-new-rounded';
@@ -76,7 +76,9 @@
 
     const svgString = svg.outerHTML
       .replaceAll('<br>', '<br/>')
-      .replaceAll(/<img([^>]*)>/g, (m, g: string) => `<img ${g} />`);
+      .replaceAll(/<img([^>]*)>/g, (m, g: string) => `<img ${g} />`)
+      // outerHTML writes U+00A0 as &nbsp;, which XML does not define
+      .replaceAll('&nbsp;', '&#160;');
 
     return toBase64(`<?xml version="1.0" encoding="UTF-8"?>\n${svgString}`);
   };
