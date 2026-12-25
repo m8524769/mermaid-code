@@ -37,7 +37,7 @@
   <Button
     variant="ghost"
     size="icon"
-    title={m.actions_ascii_title()}
+    title={m.ascii_title()}
     onclick={() => (asciiOpen = true)}
     data-testid="preview-ascii">
     <TextDiagramIcon />

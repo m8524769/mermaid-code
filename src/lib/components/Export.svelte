@@ -16,6 +16,7 @@
   import { getRenderedSvg } from '#lib/util/state.svelte.js';
   import { toBase64, toUint8Array } from 'js-base64';
   import DownloadIcon from '~icons/material-symbols/download';
+  import ExportIcon from '~icons/material-symbols/output-rounded';
   import ExternalLinkIcon from '~icons/material-symbols/open-in-new-rounded';
   import WidthIcon from '~icons/material-symbols/width-rounded';
   import FolderIcon from '~icons/material-symbols/folder-open-outline-rounded';
@@ -94,14 +95,14 @@
       const dir = customDownloadDir.value || defaultDownloadDir || (await sysDownloadDir());
       const target = await join(dir, filename);
       if (await exists(target)) {
-        const ok = await confirmDialog(m.actions_overwrite_confirm({ name: filename }));
+        const ok = await confirmDialog(m.export_overwrite_confirm({ name: filename }));
         if (!ok) return;
       }
       await writeBinaryFile(target, bytes);
       void notifyDownload(dir, target);
     } catch (error) {
-      console.error('[Actions] export failed', error);
-      toast.error(m.actions_export_save_failed({ name: filename }));
+      console.error('[Export] export failed', error);
+      toast.error(m.export_save_failed({ name: filename }));
     }
   };
 
@@ -186,7 +187,7 @@
     try {
       await exportImage(event, clipboardCopy);
     } catch (error) {
-      console.error('[Actions] copy failed', error);
+      console.error('[Export] copy failed', error);
       toast.error(m.copy_failed());
     }
   };
@@ -203,8 +204,8 @@
     try {
       await exportImage(event, downloadImage);
     } catch (error) {
-      console.error('[Actions] PNG export failed', error);
-      toast.error(m.actions_export_failed());
+      console.error('[Export] PNG export failed', error);
+      toast.error(m.export_failed());
     }
   };
 
@@ -213,8 +214,8 @@
       const base64 = getBase64SVG();
       await saveExport(getExportFileName('svg'), toUint8Array(base64));
     } catch (error) {
-      console.error('[Actions] SVG export failed', error);
-      toast.error(m.actions_export_failed());
+      console.error('[Export] SVG export failed', error);
+      toast.error(m.export_failed());
     }
   };
 
@@ -248,7 +249,7 @@
     } catch (error) {
       // downloadDir() can reject on Linux when XDG user-dirs aren't configured.
       // Leave defaultDownloadDir empty; saveExport still resolves a target lazily.
-      console.error('[Actions] failed to resolve system download folder', error);
+      console.error('[Export] failed to resolve system download folder', error);
     }
   });
   const activeDownloadDir = $derived(customDownloadDir.value ?? defaultDownloadDir);
@@ -271,14 +272,14 @@
   </div>
 {/snippet}
 
-<Card title={m.actions_title()} isStackable icon={{ component: DownloadIcon, class: 'rotate-180' }}>
+<Card title={m.export_title()} isStackable icon={{ component: ExportIcon }}>
   <div class="flex min-w-fit flex-col gap-2 p-2">
     <div class="flex w-full items-center gap-2 whitespace-nowrap">
-      {m.actions_png_size()}
+      {m.export_png_size()}
       <ToggleGroup.Root type="single" variant="outline" bind:value={imageSizeMode}>
-        <ToggleGroup.Item value="auto">{m.actions_size_auto()}</ToggleGroup.Item>
-        <ToggleGroup.Item value="width">{m.actions_size_width()}</ToggleGroup.Item>
-        <ToggleGroup.Item value="height">{m.actions_size_height()}</ToggleGroup.Item>
+        <ToggleGroup.Item value="auto">{m.export_size_auto()}</ToggleGroup.Item>
+        <ToggleGroup.Item value="width">{m.export_size_width()}</ToggleGroup.Item>
+        <ToggleGroup.Item value="height">{m.export_size_height()}</ToggleGroup.Item>
       </ToggleGroup.Root>
       {#if imageSizeMode !== 'auto'}
         <WidthIcon
@@ -292,11 +293,11 @@
         bind:value={imageSize} />
     </div>
     <div class="flex w-full items-center gap-2 whitespace-nowrap">
-      <span class="shrink-0">{m.actions_export_to()}</span>
+      <span class="shrink-0">{m.export_save_to()}</span>
       <Button
         variant="outline"
         class="h-9 min-w-0 flex-grow justify-start gap-1 bg-transparent px-2 font-normal shadow-none hover:bg-primary/80 hover:text-primary-foreground [&_svg]:size-4"
-        title={activeDownloadDir || m.actions_choose_folder()}
+        title={activeDownloadDir || m.export_choose_folder()}
         onclick={chooseDownloadDir}>
         <FolderIcon />
         <span class="min-w-0 flex-grow truncate">{activeDownloadDir}</span>
@@ -306,7 +307,7 @@
           variant="outline"
           size="icon"
           class="size-9 shrink-0 bg-transparent shadow-none hover:bg-primary/80 hover:text-primary-foreground"
-          title={m.actions_reset_folder()}
+          title={m.export_reset_folder()}
           onclick={resetDownloadDir}>
           <ResetIcon />
         </Button>
@@ -318,7 +319,7 @@
     </div>
     <Separator />
     {#if isClipboardAvailable()}
-      <CopyButton onclick={onCopyClipboard} label={m.actions_copy_image()} />
+      <CopyButton onclick={onCopyClipboard} label={m.export_copy_image()} />
     {/if}
   </div>
 </Card>

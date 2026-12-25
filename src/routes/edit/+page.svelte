@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Actions from '#lib/components/Actions.svelte';
+  import Export from '#lib/components/Export.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import Card from '#lib/components/Card/Card.svelte';
   import DiagramDocButton from '#lib/components/DiagramDocumentationButton.svelte';
@@ -400,7 +400,7 @@
 
               <div class="group mt-4 flex flex-wrap justify-between gap-4 sm:mt-6 sm:gap-6">
                 <Preset />
-                <Actions />
+                <Export />
               </div>
             </div>
           </div>

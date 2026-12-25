@@ -54,13 +54,13 @@
     clearCopied();
 
     if (!code.trim()) {
-      resetOutput(m.actions_ascii_empty());
+      resetOutput(m.ascii_empty());
       isRendering = false;
       return;
     }
 
     if (error !== undefined) {
-      resetOutput(m.actions_ascii_failed());
+      resetOutput(m.ascii_failed());
       isRendering = false;
       return;
     }
@@ -89,7 +89,7 @@
       .catch((err) => {
         if (seq !== renderSeq) return;
         console.error('[AsciiPreviewDialog] render failed', err);
-        resetOutput(m.actions_ascii_failed());
+        resetOutput(m.ascii_failed());
       })
       .finally(() => {
         if (seq === renderSeq) {
@@ -121,7 +121,7 @@
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-2 text-xl">
         <TextDiagramIcon class="size-5" />
-        {m.actions_ascii_title()}
+        {m.ascii_title()}
       </Dialog.Title>
     </Dialog.Header>
 
@@ -137,8 +137,8 @@
               if (v) charset = v as AsciiCharset;
             }
           }>
-          <ToggleGroup.Item value="unicode">{m.actions_ascii_charset_unicode()}</ToggleGroup.Item>
-          <ToggleGroup.Item value="ascii">{m.actions_ascii_charset_ascii()}</ToggleGroup.Item>
+          <ToggleGroup.Item value="unicode">{m.ascii_charset_unicode()}</ToggleGroup.Item>
+          <ToggleGroup.Item value="ascii">{m.ascii_charset_ascii()}</ToggleGroup.Item>
         </ToggleGroup.Root>
         <Separator orientation="vertical" class="mx-0.5 h-5" />
         <ToggleGroup.Root
@@ -151,8 +151,8 @@
               if (v) padding = v as AsciiPadding;
             }
           }>
-          <ToggleGroup.Item value="compact">{m.actions_ascii_padding_compact()}</ToggleGroup.Item>
-          <ToggleGroup.Item value="roomy">{m.actions_ascii_padding_roomy()}</ToggleGroup.Item>
+          <ToggleGroup.Item value="compact">{m.ascii_padding_compact()}</ToggleGroup.Item>
+          <ToggleGroup.Item value="roomy">{m.ascii_padding_roomy()}</ToggleGroup.Item>
         </ToggleGroup.Root>
       </div>
       <Button
