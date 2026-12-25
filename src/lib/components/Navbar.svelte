@@ -26,7 +26,7 @@
     <MainMenu />
     <MermaidIcon class="size-6" />
     <div class="flex items-baseline gap-1.5">
-      <span class="whitespace-nowrap text-accent"> Mermaid Code </span>
+      <span class="font-semibold whitespace-nowrap text-accent"> Mermaid Code </span>
       <span class="text-xs text-muted-foreground">v{appVersion}</span>
       {#if updateState.pendingVersion}
         {#if updateState.downloadProgress === null}
