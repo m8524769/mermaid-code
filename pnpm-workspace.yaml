@@ -4,6 +4,6 @@ minimumReleaseAgeExclude:
   - mermaid
   - '@mermaid-js/*'
 overrides:
-  dompurify: ^3.5.1
+  dompurify: ^3.5.2
 patchedDependencies:
   monaco-vim@0.4.4: patches/monaco-vim@0.4.4.patch

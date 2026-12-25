@@ -804,7 +804,7 @@
         </Popover.Trigger>
         <Popover.Content align="end" class="flex w-44 flex-col gap-0.5 p-1">
           {#each agents as agent}
-            {@const AgentIcon = agent.icon}
+            {const AgentIcon = $derived(agent.icon)}
             <Popover.Close>
               <button
                 class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-muted"
@@ -838,7 +838,7 @@
         </Popover.Trigger>
         <Popover.Content class="w-72 p-1" align="start">
           {#each recentAgentFolders as folder (folder)}
-            {@const name = folder.split(/[/\\]/).filter(Boolean).at(-1) ?? folder}
+            {const name = $derived(folder.split(/[/\\]/).filter(Boolean).at(-1) ?? folder)}
             <Popover.Close class="contents">
               <button
                 onclick={() => (workingFolder = folder)}
@@ -947,7 +947,7 @@
                     </button>
                   </Popover.Close>
                   {#if selectedAgent.supportsDeleteSession && session.sessionId !== activeSessionId}
-                    {@const sid = session.sessionId}
+                    {const sid = $derived(session.sessionId)}
                     <button
                       class="mr-1 hidden shrink-0 rounded-sm p-1 text-muted-foreground/50 group-hover:flex hover:bg-background hover:text-destructive"
                       title={m.agent_delete_session()}
@@ -985,7 +985,7 @@
           </Popover.Trigger>
           <Popover.Content class="w-72 p-1" align="end">
             {#each PERMISSION_MODES as m (m.value)}
-              {@const ModeIcon = m.icon}
+              {const ModeIcon = $derived(m.icon)}
               <Popover.Close class="contents">
                 <button
                   onclick={() => setPermissionMode(m.value)}
@@ -1162,14 +1162,14 @@
                       {displayToolName(msg.toolName)}
                     </span>
                     {#if msg.text}
-                      {@const input = (() => {
+                      {const input = $derived.by(() => {
                         try {
                           return JSON.parse(msg.text);
                         } catch {
                           return null;
                         }
-                      })()}
-                      {@const label = toolLabel(input)}
+                      })}
+                      {const label = $derived(toolLabel(input))}
                       {#if label}
                         <span
                           class={['truncate text-muted-foreground/60', label.mono && 'font-mono']}
@@ -1186,8 +1186,8 @@
                 </details>
               {:else if msg.role === 'tool_result'}
                 {#if msg.text.trim()}
-                  {@const long = msg.text.length > RESULT_TRUNCATE}
-                  {@const expanded = expandedResults.has(msg.id)}
+                  {const long = $derived(msg.text.length > RESULT_TRUNCATE)}
+                  {const expanded = $derived(expandedResults.has(msg.id))}
                   <details class="max-w-[85%] rounded-xl border border-muted-foreground/10 text-xs">
                     <summary
                       class="flex cursor-pointer items-center gap-1.5 px-3 py-1.5 text-muted-foreground/60 select-none hover:text-muted-foreground">
@@ -1358,7 +1358,7 @@
             <p class="mb-1.5 text-xs font-medium text-foreground">{q.question}</p>
             <div class="mb-2 flex flex-col gap-1">
               {#each q.options as opt (opt.label)}
-                {@const selected = (answerSel[qi] ?? []).includes(opt.label)}
+                {const selected = $derived((answerSel[qi] ?? []).includes(opt.label))}
                 <button
                   type="button"
                   onclick={() => toggleAnswer(qi, opt.label, !!q.multiSelect)}
@@ -1409,7 +1409,7 @@
               {#if isSel(qi, OTHER)}
                 <input
                   type="text"
-                  use:focusOnMount
+                  {@attach focusOnMount}
                   bind:value={otherText[qi]}
                   placeholder={m.agent_question_other_placeholder()}
                   class="rounded-md border border-primary bg-background px-2 py-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-primary" />

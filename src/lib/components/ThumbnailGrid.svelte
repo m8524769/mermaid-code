@@ -211,12 +211,11 @@
     }
   };
 
-  const focus = (el: HTMLElement) => {
-    const input = el as HTMLInputElement;
-    input.focus();
-    const value = input.value;
+  const focus = (el: HTMLInputElement) => {
+    el.focus();
+    const value = el.value;
     const dotIndex = value.lastIndexOf('.');
-    input.setSelectionRange(0, dotIndex > 0 ? dotIndex : value.length);
+    el.setSelectionRange(0, dotIndex > 0 ? dotIndex : value.length);
   };
 
   $effect(() => {
@@ -256,7 +255,7 @@
   bind:this={containerEl}
   class={['grid gap-2 p-2 pt-0.5', containerWidth >= 240 ? 'grid-cols-2' : 'grid-cols-1']}>
   {#each visibleFiles as path (path)}
-    {@const entry = thumbnailCache.get(path)}
+    {const entry = $derived(thumbnailCache.get(path))}
     <div
       class={[
         'group cursor-pointer rounded border p-1 text-left hover:bg-muted/60',
@@ -303,7 +302,7 @@
               if (e.key === 'Escape') renamingPath = null;
               e.stopPropagation();
             }}
-            use:focus />
+            {@attach focus} />
         {:else}
           <div class="flex items-center gap-0.5">
             <p class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{basename(path)}</p>

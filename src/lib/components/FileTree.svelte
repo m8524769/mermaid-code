@@ -61,14 +61,16 @@
   const isActive = (path: string) =>
     fileState.tabs.find((t) => t.id === fileState.activeTabId)?.path === path;
 
-  const focus = (el: HTMLElement, isDir: boolean) => {
-    const input = el as HTMLInputElement;
+  const focusInput = (input: HTMLInputElement, isDir: boolean) => {
     input.focus();
     const value = input.value;
     const dotIndex = !isDir ? value.lastIndexOf('.') : -1;
     const end = dotIndex > 0 ? dotIndex : value.length;
     input.setSelectionRange(0, end);
   };
+
+  const focusDir = (el: HTMLInputElement) => focusInput(el, true);
+  const focusFile = (el: HTMLInputElement) => focusInput(el, false);
 </script>
 
 <svelte:window
@@ -123,7 +125,7 @@
             if (e.key === 'Escape') renamingPath = null;
             e.stopPropagation();
           }}
-          use:focus={node.isDir} />
+          {@attach node.isDir ? focusDir : focusFile} />
       {:else}
         <span class="min-w-0 flex-1 truncate">{node.name}</span>
         {#if !node.isDir && fileState.tabs.find((t) => t.path === node.path)?.isDirty}
