@@ -4,13 +4,21 @@
   import { Separator } from '#lib/components/ui/separator/index.js';
   import * as Dialog from '#lib/components/ui/dialog/index.js';
   import { urls } from '#lib/util/state.svelte.js';
+  import { cn } from '#lib/utils.js';
   import { asset } from '$app/paths';
   import ShareIcon from '~icons/material-symbols/share';
   import CopyInput from './CopyInput.svelte';
 </script>
 
 <Dialog.Root>
-  <Dialog.Trigger class={buttonVariants({ size: 'sm' })}>{m.share_button()}</Dialog.Trigger>
+  <Dialog.Trigger
+    class={cn(
+      buttonVariants({ variant: 'ghost', size: 'sm' }),
+      'gap-1.5 px-2.5 text-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted [&_svg]:size-4'
+    )}>
+    <ShareIcon />
+    {m.share_button()}
+  </Dialog.Trigger>
   <Dialog.Content>
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-2 text-xl">

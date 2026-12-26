@@ -9,10 +9,11 @@
   import { version as appVersion } from '../../../package.json';
 
   interface Props {
+    fileActions?: Snippet;
     children: Snippet;
   }
 
-  let { children }: Props = $props();
+  let { fileActions, children }: Props = $props();
 
   const activeFileName = $derived.by(() => {
     const tab = fileState.tabs.find((t) => t.id === fileState.activeTabId);
@@ -56,11 +57,14 @@
   <div
     id="menu"
     class="hidden flex-nowrap items-center justify-between gap-3 overflow-hidden md:flex">
-    {#if activeFileName}
-      <span class="max-w-64 truncate text-sm text-muted-foreground" title={activeFileName}>
-        {activeFileName}
-      </span>
-    {/if}
+    <div class="flex items-center gap-2.5">
+      {#if activeFileName}
+        <span class="max-w-64 truncate text-sm text-muted-foreground" title={activeFileName}>
+          {activeFileName}
+        </span>
+      {/if}
+      {@render fileActions?.()}
+    </div>
     <Separator orientation="vertical" />
     {@render children()}
   </div>
