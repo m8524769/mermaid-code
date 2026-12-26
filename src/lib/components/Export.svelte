@@ -21,10 +21,17 @@
   import ExportIcon from '~icons/material-symbols/output-rounded';
   import ResetIcon from '~icons/material-symbols/restart-alt';
 
-  type Exporter = (context: CanvasRenderingContext2D, image: HTMLImageElement) => () => void;
+  type Exporter = (
+    context: CanvasRenderingContext2D,
+    image: HTMLImageElement
+  ) => () => void | Promise<void>;
 
   let open = $state(false);
   let pngSizeOpen = $state(false);
+
+  $effect(() => {
+    if (!open) pngSizeOpen = false;
+  });
 
   const getExportFileName = (extension: string) => {
     const activeTab = fileState.tabs.find((t) => t.id === fileState.activeTabId);
@@ -130,10 +137,10 @@
     if (imageSizeMode === 'width') {
       const ratio = contentHeight / contentWidth;
       canvas.width = targetSize;
-      canvas.height = targetSize * ratio;
+      canvas.height = Math.max(1, Math.round(targetSize * ratio));
     } else if (imageSizeMode === 'height') {
       const ratio = contentWidth / contentHeight;
-      canvas.width = targetSize * ratio;
+      canvas.width = Math.max(1, Math.round(targetSize * ratio));
       canvas.height = targetSize;
     } else {
       const multiplier = 2;
@@ -158,7 +165,7 @@
       image.src = `data:image/svg+xml;base64,${getBase64SVG(svg, canvas.width, canvas.height, true)}`;
     });
 
-    exporter(context, image)();
+    await exporter(context, image)();
   };
 
   const downloadImage: Exporter = (context, image) => {
@@ -175,14 +182,13 @@
   };
 
   const clipboardCopy: Exporter = (context, image) => {
-    return () => {
+    return async () => {
       const { canvas } = context;
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       // Use custom Tauri command: canvas → base64 PNG (~100KB) → Rust decodes → arboard
       const base64 = canvas.toDataURL('image/png').split(',')[1];
-      void import('@tauri-apps/api/core').then(({ invoke }) =>
-        invoke('copy_image_to_clipboard', { pngBase64: base64 })
-      );
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('copy_image_to_clipboard', { pngBase64: base64 });
     };
   };
 
@@ -262,11 +268,7 @@
   const activeDownloadDir = $derived(customDownloadDir.value ?? defaultDownloadDir);
 </script>
 
-<Popover.Root
-  bind:open
-  onOpenChange={(v) => {
-    if (!v) pngSizeOpen = false;
-  }}>
+<Popover.Root bind:open>
   <Popover.Trigger
     class={cn(
       buttonVariants({ variant: 'ghost', size: 'sm' }),
