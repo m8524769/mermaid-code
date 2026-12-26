@@ -18,20 +18,54 @@ export const defaultState: State = {
 
 const CODE_STORE_KEY = 'codeStore';
 
-// The single mutable input state; only update() below may write to it.
-// The fallback is cloned so mutations never write through to defaultState.
-const storedState = readJSON(CODE_STORE_KEY, { ...defaultState });
-// Guard against stored states where mermaid is empty or invalid JSON
-if (!storedState.mermaid) {
-  storedState.mermaid = defaultState.mermaid;
-} else {
+type PersistedPrefs = Pick<State, 'mermaid' | 'rough' | 'grid'>;
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+const extractPrefs = (state: State): PersistedPrefs => ({
+  mermaid: state.mermaid,
+  rough: state.rough,
+  grid: state.grid
+});
+
+const writePrefs = (prefs: PersistedPrefs): void => {
   try {
-    JSON.parse(storedState.mermaid);
-  } catch {
-    storedState.mermaid = defaultState.mermaid;
+    writeJSON(CODE_STORE_KEY, prefs);
+  } catch (error) {
+    // Storage can be full; the diagram must still validate and render.
+    console.error('Could not save editor preferences to localStorage', error);
   }
-}
-const input = $state<State>(storedState);
+};
+
+const loadInitialState = (): State => {
+  const parsed = readJSON<unknown>(CODE_STORE_KEY, null);
+  const raw = isRecord(parsed) ? parsed : {};
+
+  let mermaid = defaultState.mermaid;
+  if (typeof raw.mermaid === 'string' && raw.mermaid) {
+    try {
+      if (isRecord(JSON.parse(raw.mermaid))) {
+        mermaid = raw.mermaid;
+      }
+    } catch {
+      // Fall back to defaultState.mermaid on invalid JSON
+    }
+  }
+  const rough = typeof raw.rough === 'boolean' ? raw.rough : defaultState.rough;
+  const grid = typeof raw.grid === 'boolean' ? raw.grid : defaultState.grid;
+
+  // Strip legacy keys (diagram `code`, `pan`, `zoom`, etc.) from older versions
+  // so stale diagrams stop occupying localStorage quota.
+  if (Object.keys(raw).some((k) => k !== 'mermaid' && k !== 'rough' && k !== 'grid')) {
+    writePrefs({ mermaid, rough, grid });
+  }
+
+  return { ...defaultState, mermaid, rough, grid };
+};
+
+// The single mutable input state; only update() below may write to it.
+const input = $state<State>(loadInitialState());
 
 // inputState is shared externally when exporting via URL, History, etc.
 // It is reactive for reads; the read-only type keeps writes inside this
@@ -45,6 +79,7 @@ const validatedStateOf = (state: State): ValidatedState => ({
 });
 
 const initialState = $state.snapshot(input) as State;
+let lastPersistedPrefs: PersistedPrefs = extractPrefs(initialState);
 // Only ever replaced wholesale, so raw (shallow) reactivity is enough.
 let validatedCurrent = $state.raw<ValidatedState>(validatedStateOf(initialState));
 let processingVersion = 0;
@@ -82,12 +117,24 @@ const processState = async (state: State) => {
   return processed;
 };
 
-// Persist the current input state and asynchronously re-validate it,
-// publishing the result to `validatedState`. Only called from update(),
-// which suppresses dependency tracking.
+const persistPrefs = (prefs: PersistedPrefs): void => {
+  if (
+    prefs.mermaid === lastPersistedPrefs.mermaid &&
+    prefs.rough === lastPersistedPrefs.rough &&
+    prefs.grid === lastPersistedPrefs.grid
+  ) {
+    return;
+  }
+  lastPersistedPrefs = prefs;
+  writePrefs(prefs);
+};
+
+// Persist editor preferences when they change and asynchronously re-validate
+// the current input state, publishing the result to `validatedState`.
+// Only called from update(), which suppresses dependency tracking.
 const persistAndProcess = (): void => {
   const snapshot = $state.snapshot(input) as State;
-  writeJSON(CODE_STORE_KEY, snapshot);
+  persistPrefs(extractPrefs(snapshot));
   const version = ++processingVersion;
   void processState(snapshot).then((processed) => {
     if (version !== processingVersion) {
@@ -147,17 +194,17 @@ export const updateCodeStore = (newState: Partial<State>): void => {
   });
 };
 
-// Persist a viewport (pan/zoom) change without re-validating. The diagram is
-// unchanged, so there is nothing to re-parse — we only write the new viewport
-// to storage. validatedState is intentionally left untouched: nothing reads
-// its pan/zoom until the next real update re-snapshots `input`, and a viewport
-// change never triggers a re-render. Routing pan/zoom through update() instead
-// would run mermaid's parse() on every (throttled) pan frame for no reason.
+// Update viewport (pan/zoom) in memory without re-validating or writing to
+// localStorage. The diagram is unchanged, so there is nothing to re-parse, and
+// per-tab viewports live in fileState rather than across restarts.
+// validatedState is intentionally left untouched: nothing reads its pan/zoom
+// until the next real update re-snapshots `input`, and a viewport change never
+// triggers a re-render. Routing pan/zoom through update() instead would run
+// mermaid's parse() on every (throttled) pan frame for no reason.
 export const updateViewport = (pan: State['pan'], zoom: State['zoom']): void => {
   untrack(() => {
     input.pan = pan;
     input.zoom = zoom;
-    writeJSON(CODE_STORE_KEY, $state.snapshot(input));
   });
 };
 
