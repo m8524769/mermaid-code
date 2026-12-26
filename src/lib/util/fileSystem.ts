@@ -73,9 +73,11 @@ export interface DirEntry {
 export const readDir = async (path: string): Promise<DirEntry[]> => {
   const { readDir: tauriReadDir } = await import('@tauri-apps/plugin-fs');
   const entries = await tauriReadDir(path);
+  const sep = path.includes('\\') ? '\\' : '/';
+  const base = path.endsWith(sep) ? path : `${path}${sep}`;
   return entries.map((e) => ({
     name: e.name,
-    path: `${path}${path.includes('\\') ? '\\' : '/'}${e.name}`,
+    path: `${base}${e.name}`,
     isDirectory: e.isDirectory,
     isFile: e.isFile
   }));
@@ -134,4 +136,14 @@ export const writeBinaryFile = async (path: string, data: Uint8Array): Promise<v
 export const confirmDialog = async (message: string): Promise<boolean> => {
   const { confirm } = await import('@tauri-apps/plugin-dialog');
   return confirm(message);
+};
+
+export const fileExists = async (path: string): Promise<boolean> => {
+  const { exists } = await import('@tauri-apps/plugin-fs');
+  return exists(path);
+};
+
+export const revealInFileManager = async (path: string): Promise<void> => {
+  const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
+  await revealItemInDir(path);
 };

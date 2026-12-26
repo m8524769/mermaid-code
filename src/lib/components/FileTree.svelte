@@ -3,6 +3,7 @@
   import { fileState, type FileTreeNode } from '#lib/util/fileState.svelte.js';
   import { confirmDialog } from '#lib/util/fileSystem.js';
   import FileTree from '#lib/components/FileTree.svelte';
+  import FileContextMenu from '#lib/components/FileContextMenu.svelte';
   import FolderIcon from '~icons/material-symbols/folder-rounded';
   import FolderOpenIcon from '~icons/material-symbols/folder-open-rounded';
   import FileIcon from '~icons/material-symbols/description-outline-rounded';
@@ -31,12 +32,10 @@
 
   let renamingPath = $state<string | null>(null);
   let renameValue = $state('');
-  let menuPath = $state<string | null>(null);
 
   const startRename = (node: FileTreeNode) => {
     renamingPath = node.path;
     renameValue = node.name;
-    menuPath = null;
   };
 
   const commitRename = async (node: FileTreeNode) => {
@@ -73,19 +72,16 @@
   const focusFile = (el: HTMLInputElement) => focusInput(el, false);
 </script>
 
-<svelte:window
-  onclick={() => {
-    menuPath = null;
-  }}
-  onkeydown={(e) => e.key === 'Escape' && (menuPath = null)} />
-
 {#each nodes.filter((n) => nodeMatchesQuery(n, query)) as node (node.path)}
-  <div class="group">
+  <FileContextMenu
+    kind={node.isDir ? 'folder' : 'file'}
+    path={node.path}
+    onRename={() => startRename(node)}>
     <div
       class={[
-        'flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground',
+        'group flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-sm text-muted-foreground group-data-[state=open]/ctx:bg-muted group-data-[state=open]/ctx:text-foreground hover:bg-muted hover:text-foreground',
         isActive(node.path) &&
-          'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground'
+          'bg-primary text-primary-foreground group-data-[state=open]/ctx:bg-primary group-data-[state=open]/ctx:text-primary-foreground hover:bg-primary hover:text-primary-foreground'
       ]}
       style:padding-left="{depth * 12 + 4}px"
       role="button"
@@ -119,6 +115,7 @@
           class="min-w-0 flex-1 rounded bg-background px-1 text-sm ring-1 ring-primary outline-none"
           bind:value={renameValue}
           onclick={(e) => e.stopPropagation()}
+          oncontextmenu={(e) => e.stopPropagation()}
           onblur={() => commitRename(node)}
           onkeydown={(e) => {
             if (e.key === 'Enter') commitRename(node);
@@ -168,7 +165,7 @@
         </button>
       </div>
     </div>
-  </div>
+  </FileContextMenu>
 
   {#if node.isDir && (node.expanded || query) && node.children.length > 0}
     <FileTree nodes={node.children} depth={depth + 1} {query} />

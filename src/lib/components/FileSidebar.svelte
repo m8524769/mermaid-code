@@ -4,6 +4,7 @@
   import { persisted } from '#lib/util/persist.svelte.js';
   import { mcpState } from '#lib/util/mcpState.svelte.js';
   import FileTree from '#lib/components/FileTree.svelte';
+  import FileContextMenu from '#lib/components/FileContextMenu.svelte';
   import ThumbnailGrid from '#lib/components/ThumbnailGrid.svelte';
   import * as Popover from '#lib/components/ui/popover/index.js';
   import FolderOpenIcon from '~icons/material-symbols/folder-open-rounded';
@@ -237,14 +238,22 @@
           {m.action_open_folder()}
         </button>
       </div>
-    {:else if fileState.tree.length === 0}
-      <p class="px-3 py-4 text-center text-xs text-muted-foreground">{m.folder_empty()}</p>
-    {:else if viewMode.value === 'grid' && renderContainer}
-      <ThumbnailGrid query={searchQuery} {folderFilter} bind:availableFolders />
     {:else}
-      <div class="pr-2">
-        <FileTree nodes={fileState.tree} query={searchQuery} />
-      </div>
+      <FileContextMenu
+        kind="root"
+        path={fileState.rootPath}
+        allowNewFolder={viewMode.value === 'tree'}
+        triggerClass="min-h-full">
+        {#if fileState.tree.length === 0}
+          <p class="px-3 py-4 text-center text-xs text-muted-foreground">{m.folder_empty()}</p>
+        {:else if viewMode.value === 'grid' && renderContainer}
+          <ThumbnailGrid query={searchQuery} {folderFilter} bind:availableFolders />
+        {:else}
+          <div class="pr-2">
+            <FileTree nodes={fileState.tree} query={searchQuery} />
+          </div>
+        {/if}
+      </FileContextMenu>
     {/if}
   </div>
 
