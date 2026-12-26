@@ -16,32 +16,15 @@ export const defaultState: State = {
   rough: false
 };
 
-const CODE_STORE_KEY = 'codeStore';
+const PREFS_STORE_KEY = 'mermaid-editor-prefs';
+const LEGACY_CODE_STORE_KEY = 'codeStore';
 
 type PersistedPrefs = Pick<State, 'mermaid' | 'rough' | 'grid'>;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 
-const extractPrefs = (state: State): PersistedPrefs => ({
-  mermaid: state.mermaid,
-  rough: state.rough,
-  grid: state.grid
-});
-
-const writePrefs = (prefs: PersistedPrefs): void => {
-  try {
-    writeJSON(CODE_STORE_KEY, prefs);
-  } catch (error) {
-    // Storage can be full; the diagram must still validate and render.
-    console.error('Could not save editor preferences to localStorage', error);
-  }
-};
-
-const loadInitialState = (): State => {
-  const parsed = readJSON<unknown>(CODE_STORE_KEY, null);
-  const raw = isRecord(parsed) ? parsed : {};
-
+const parsePrefs = (raw: Record<string, unknown>): PersistedPrefs => {
   let mermaid = defaultState.mermaid;
   if (typeof raw.mermaid === 'string' && raw.mermaid) {
     try {
@@ -52,20 +35,44 @@ const loadInitialState = (): State => {
       // Fall back to defaultState.mermaid on invalid JSON
     }
   }
-  const rough = typeof raw.rough === 'boolean' ? raw.rough : defaultState.rough;
-  const grid = typeof raw.grid === 'boolean' ? raw.grid : defaultState.grid;
+  return {
+    mermaid,
+    rough: typeof raw.rough === 'boolean' ? raw.rough : defaultState.rough,
+    grid: typeof raw.grid === 'boolean' ? raw.grid : defaultState.grid
+  };
+};
 
-  // Strip legacy keys (diagram `code`, `pan`, `zoom`, etc.) from older versions
-  // so stale diagrams stop occupying localStorage quota.
-  if (Object.keys(raw).some((k) => k !== 'mermaid' && k !== 'rough' && k !== 'grid')) {
-    writePrefs({ mermaid, rough, grid });
+const writePrefs = (prefs: PersistedPrefs): void => {
+  try {
+    writeJSON(PREFS_STORE_KEY, prefs);
+  } catch (error) {
+    // Storage can be full; the diagram must still validate and render.
+    console.error('Could not save editor preferences to localStorage', error);
+  }
+};
+
+const loadInitialPrefs = (): PersistedPrefs => {
+  const storedPrefs = readJSON<unknown>(PREFS_STORE_KEY, null);
+  if (isRecord(storedPrefs)) {
+    return parsePrefs(storedPrefs);
   }
 
-  return { ...defaultState, mermaid, rough, grid };
+  const legacyState = readJSON<unknown>(LEGACY_CODE_STORE_KEY, null);
+  if (isRecord(legacyState)) {
+    const prefs = parsePrefs(legacyState);
+    // Remove the legacy key first so stale diagram code frees quota before writing.
+    // Using a dedicated key also keeps older builds from reading a code-less `codeStore`.
+    window.localStorage.removeItem(LEGACY_CODE_STORE_KEY);
+    writePrefs(prefs);
+    return prefs;
+  }
+
+  return { mermaid: defaultState.mermaid, rough: defaultState.rough, grid: defaultState.grid };
 };
 
 // The single mutable input state; only update() below may write to it.
-const input = $state<State>(loadInitialState());
+let lastPersistedPrefs: PersistedPrefs = loadInitialPrefs();
+const input = $state<State>({ ...defaultState, ...lastPersistedPrefs });
 
 // inputState is shared externally when exporting via URL, History, etc.
 // It is reactive for reads; the read-only type keeps writes inside this
@@ -79,7 +86,6 @@ const validatedStateOf = (state: State): ValidatedState => ({
 });
 
 const initialState = $state.snapshot(input) as State;
-let lastPersistedPrefs: PersistedPrefs = extractPrefs(initialState);
 // Only ever replaced wholesale, so raw (shallow) reactivity is enough.
 let validatedCurrent = $state.raw<ValidatedState>(validatedStateOf(initialState));
 let processingVersion = 0;
@@ -117,16 +123,16 @@ const processState = async (state: State) => {
   return processed;
 };
 
-const persistPrefs = (prefs: PersistedPrefs): void => {
+const persistPrefs = (state: State): void => {
   if (
-    prefs.mermaid === lastPersistedPrefs.mermaid &&
-    prefs.rough === lastPersistedPrefs.rough &&
-    prefs.grid === lastPersistedPrefs.grid
+    state.mermaid === lastPersistedPrefs.mermaid &&
+    state.rough === lastPersistedPrefs.rough &&
+    state.grid === lastPersistedPrefs.grid
   ) {
     return;
   }
-  lastPersistedPrefs = prefs;
-  writePrefs(prefs);
+  lastPersistedPrefs = { mermaid: state.mermaid, rough: state.rough, grid: state.grid };
+  writePrefs(lastPersistedPrefs);
 };
 
 // Persist editor preferences when they change and asynchronously re-validate
@@ -134,7 +140,7 @@ const persistPrefs = (prefs: PersistedPrefs): void => {
 // Only called from update(), which suppresses dependency tracking.
 const persistAndProcess = (): void => {
   const snapshot = $state.snapshot(input) as State;
-  persistPrefs(extractPrefs(snapshot));
+  persistPrefs(snapshot);
   const version = ++processingVersion;
   void processState(snapshot).then((processed) => {
     if (version !== processingVersion) {
