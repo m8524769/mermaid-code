@@ -22,8 +22,8 @@
   });
 </script>
 
-<nav class="z-50 flex p-4 sm:p-6">
-  <div class="flex flex-1 items-center gap-2">
+<nav class="z-50 flex items-center gap-4 p-4 sm:p-6">
+  <div class="mr-auto flex shrink-0 items-center gap-2">
     <MainMenu />
     <MermaidIcon class="size-6" />
     <div class="flex items-baseline gap-1.5">
@@ -54,18 +54,20 @@
       {/if}
     </div>
   </div>
-  <div
-    id="menu"
-    class="hidden flex-nowrap items-center justify-between gap-3 overflow-hidden md:flex">
-    <div class="flex items-center gap-2.5">
+  <div id="menu" class="hidden min-w-0 flex-nowrap items-center gap-3 overflow-hidden md:flex">
+    <div class="flex min-w-0 items-center gap-2.5">
       {#if activeFileName}
-        <span class="max-w-64 truncate text-sm text-muted-foreground" title={activeFileName}>
+        <span
+          class="max-w-md min-w-0 truncate text-sm text-muted-foreground"
+          title={activeFileName}>
           {activeFileName}
         </span>
       {/if}
       {@render fileActions?.()}
     </div>
     <Separator orientation="vertical" />
-    {@render children()}
+    <div class="flex shrink-0 items-center gap-3">
+      {@render children()}
+    </div>
   </div>
 </nav>
