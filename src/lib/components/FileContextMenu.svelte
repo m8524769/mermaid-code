@@ -45,7 +45,6 @@
   let { kind, path, allowNewFolder = true, triggerClass, onRename, children }: Props = $props();
 
   let pendingRename = false;
-  let suppressCloseAutoFocus = false;
 
   const canDuplicate = $derived(kind === 'file' && /\.(mmd|mermaid)$/i.test(path));
 
@@ -92,27 +91,16 @@
 
   const handleRenameSelect = () => {
     pendingRename = true;
-    suppressCloseAutoFocus = true;
     // Fallback in case onOpenChangeComplete does not fire; runs after menu close & click settle.
     requestAnimationFrame(() => {
       requestAnimationFrame(triggerPendingRename);
     });
   };
-
-  const handleCloseAutoFocus = (e: Event) => {
-    if (suppressCloseAutoFocus) {
-      e.preventDefault();
-      suppressCloseAutoFocus = false;
-    }
-  };
 </script>
 
 <ContextMenu.Root
   onOpenChange={(isOpen) => {
-    if (isOpen) {
-      pendingRename = false;
-      suppressCloseAutoFocus = false;
-    }
+    if (isOpen) pendingRename = false;
   }}
   onOpenChangeComplete={(isOpen) => {
     if (!isOpen) triggerPendingRename();
@@ -137,7 +125,7 @@
     {/snippet}
   </ContextMenu.Trigger>
 
-  <ContextMenu.Content onCloseAutoFocus={handleCloseAutoFocus}>
+  <ContextMenu.Content onCloseAutoFocus={(e) => e.preventDefault()}>
     {#if kind === 'folder' || kind === 'root'}
       <ContextMenu.Item onSelect={() => void fileState.createFile(path)}>
         <AddIcon class="size-4 shrink-0 text-muted-foreground" />
