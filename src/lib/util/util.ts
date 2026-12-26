@@ -30,7 +30,9 @@ function fallbackCopyToClipboard(text: string) {
 
   try {
     // The deprecated but widely supported method
-    document.execCommand('copy');
+    if (!document.execCommand('copy')) {
+      throw new Error('Copy command returned false');
+    }
   } catch (error) {
     console.error('Failed to copy:', error);
     throw error;

@@ -73,9 +73,11 @@ export interface DirEntry {
 export const readDir = async (path: string): Promise<DirEntry[]> => {
   const { readDir: tauriReadDir } = await import('@tauri-apps/plugin-fs');
   const entries = await tauriReadDir(path);
+  const sep = path.includes('\\') ? '\\' : '/';
+  const base = path.endsWith(sep) ? path : `${path}${sep}`;
   return entries.map((e) => ({
     name: e.name,
-    path: `${path}${path.includes('\\') ? '\\' : '/'}${e.name}`,
+    path: `${base}${e.name}`,
     isDirectory: e.isDirectory,
     isFile: e.isFile
   }));

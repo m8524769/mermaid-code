@@ -118,7 +118,23 @@
     if (!isOpen) triggerPendingRename();
   }}>
   <ContextMenu.Trigger class={cn('group/ctx', triggerClass)}>
-    {@render children()}
+    {#snippet child({ props })}
+      <div
+        {...props}
+        onpointerdown={(e) => {
+          if (
+            kind === 'root' &&
+            e.pointerType !== 'mouse' &&
+            e.target instanceof Element &&
+            e.target.closest('[data-context-menu-trigger]') !== e.currentTarget
+          ) {
+            return;
+          }
+          (props.onpointerdown as ((e: PointerEvent) => void) | undefined)?.(e);
+        }}>
+        {@render children()}
+      </div>
+    {/snippet}
   </ContextMenu.Trigger>
 
   <ContextMenu.Content onCloseAutoFocus={handleCloseAutoFocus}>
