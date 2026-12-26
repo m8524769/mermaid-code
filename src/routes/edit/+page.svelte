@@ -5,6 +5,7 @@
   import DiagramDocButton from '#lib/components/DiagramDocumentationButton.svelte';
   import Editor from '#lib/components/Editor.svelte';
   import FileSidebar from '#lib/components/FileSidebar.svelte';
+  import FloatingToolbar from '#lib/components/FloatingToolbar.svelte';
   import AgentPanel from '#lib/components/Agent/AgentPanel.svelte';
   import Navbar from '#lib/components/Navbar.svelte';
   import TitleBar from '#lib/components/TitleBar.svelte';
@@ -28,6 +29,8 @@
   import CodeIcon from '~icons/custom/code';
   import FolderIcon from '~icons/material-symbols/folder-outline-rounded';
   import GearIcon from '~icons/material-symbols/settings-outline-rounded';
+  import SidebarCloseIcon from '~icons/material-symbols/left-panel-close-rounded';
+  import SidebarOpenIcon from '~icons/material-symbols/left-panel-open-outline-rounded';
   import ToggleEditorButton from '#lib/components/ToggleEditorButton.svelte';
 
   const panZoomState = new PanZoomState();
@@ -266,6 +269,7 @@
       setTimeout(() => panZoomState.reset(), 100);
     } else {
       isPresentationMode = true;
+      isSidebarOpen = false;
       editorPane?.collapse();
       agentPane?.collapse();
       await win.setFullscreen(true);
@@ -326,58 +330,60 @@
     </div>
   {/if}
 
-  <Navbar>
-    {#snippet fileActions()}
-      {#if isLinux}
-        <div class="relative inline-flex items-center" bind:this={sidebarToggleEl}>
-          <button
-            type="button"
-            class={[
-              'flex size-8 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none',
-              isSidebarOpen && 'bg-muted'
-            ]}
-            aria-pressed={isSidebarOpen}
-            title={m.file_explorer()}
-            aria-label={m.file_explorer()}
-            onclick={() => (isSidebarOpen = !isSidebarOpen)}>
-            <FolderIcon class="size-[18px]" />
-          </button>
-          {#if showSidebarHint}
-            <div
-              class="fixed z-50 translate-x-1/2 rounded-md bg-primary px-3 py-1.5 text-xs whitespace-nowrap text-primary-foreground shadow-md transition-opacity duration-500"
-              style="top:{hintTop}px;right:{hintRight}px"
-              in:fade={{ duration: 500 }}
-              out:fade={{ duration: 300 }}>
-              {m.open_file_explorer()}
-              <div class="absolute -top-1 right-1/2 h-2 w-2 translate-x-1/2 rotate-45 bg-primary">
+  {#if !isPresentationMode}
+    <Navbar>
+      {#snippet fileActions()}
+        {#if isLinux}
+          <div class="relative inline-flex items-center" bind:this={sidebarToggleEl}>
+            <button
+              type="button"
+              class={[
+                'flex size-8 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none',
+                isSidebarOpen && 'bg-muted'
+              ]}
+              aria-pressed={isSidebarOpen}
+              title={m.file_explorer()}
+              aria-label={m.file_explorer()}
+              onclick={() => (isSidebarOpen = !isSidebarOpen)}>
+              <FolderIcon class="size-[18px]" />
+            </button>
+            {#if showSidebarHint}
+              <div
+                class="fixed z-50 translate-x-1/2 rounded-md bg-primary px-3 py-1.5 text-xs whitespace-nowrap text-primary-foreground shadow-md transition-opacity duration-500"
+                style="top:{hintTop}px;right:{hintRight}px"
+                in:fade={{ duration: 500 }}
+                out:fade={{ duration: 300 }}>
+                {m.open_file_explorer()}
+                <div class="absolute -top-1 right-1/2 h-2 w-2 translate-x-1/2 rotate-45 bg-primary">
+                </div>
               </div>
-            </div>
-          {/if}
-        </div>
-      {/if}
-    {/snippet}
-    <div class="flex items-center gap-0.5">
-      <Share />
-      <Export />
-    </div>
-    <Button
-      size="sm"
-      variant="gradient"
-      onclick={() => {
-        if (isAgentCollapsed) agentPane?.expand();
-        else agentPane?.collapse();
-      }}
-      title={m.chat_with_ai()}>
-      {m.ask_ai()}
-    </Button>
-  </Navbar>
+            {/if}
+          </div>
+        {/if}
+      {/snippet}
+      <div class="flex items-center gap-0.5">
+        <Share />
+        <Export />
+      </div>
+      <Button
+        size="sm"
+        variant="gradient"
+        onclick={() => {
+          if (isAgentCollapsed) agentPane?.expand();
+          else agentPane?.collapse();
+        }}
+        title={m.chat_with_ai()}>
+        {m.ask_ai()}
+      </Button>
+    </Navbar>
+  {/if}
 
   <div class="flex flex-1 flex-col overflow-hidden" bind:clientWidth={width}>
     <div class="size-full">
       <Resizable.PaneGroup
         direction="horizontal"
         autoSaveId="liveEditor-v2"
-        class="gap-4 p-2 pt-0 sm:gap-0 sm:p-6 sm:pt-0">
+        class={isPresentationMode ? 'p-0' : 'gap-4 p-2 pt-0 sm:gap-0 sm:p-6 sm:pt-0'}>
         <Resizable.Pane
           collapsible
           collapsedSize={0}
@@ -425,15 +431,36 @@
             onRevealAst={isPresentationMode || isEditorCollapsed
               ? undefined
               : (astId) => editorComponent?.revealAst(astId)} />
-          <div class="absolute top-0 left-5 hidden md:block">
-            {#if !isPresentationMode}
+          {#if isPresentationMode}
+            <div class="absolute top-4 left-4 hidden sm:top-6 sm:left-6 sm:block">
+              <FloatingToolbar>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  title={isSidebarOpen ? m.hide_sidebar() : m.show_sidebar()}
+                  aria-label={isSidebarOpen ? m.hide_sidebar() : m.show_sidebar()}
+                  aria-pressed={isSidebarOpen}
+                  onclick={() => (isSidebarOpen = !isSidebarOpen)}>
+                  {#if isSidebarOpen}
+                    <SidebarCloseIcon />
+                  {:else}
+                    <SidebarOpenIcon />
+                  {/if}
+                </Button>
+              </FloatingToolbar>
+            </div>
+          {:else}
+            <div class="absolute top-0 left-5 hidden md:block">
               <ToggleEditorButton
                 collapsed={isEditorCollapsed}
                 ontoggle={() =>
                   isEditorCollapsed ? editorPane?.expand() : editorPane?.collapse()} />
-            {/if}
-          </div>
-          <div class="absolute top-0 right-0">
+            </div>
+          {/if}
+          <div
+            class={isPresentationMode
+              ? 'absolute top-4 right-4 sm:top-6 sm:right-6'
+              : 'absolute top-0 right-0'}>
             <PanZoomToolbar
               {panZoomState}
               onPresentationToggle={togglePresentationMode}
