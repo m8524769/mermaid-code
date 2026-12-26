@@ -23,7 +23,7 @@
 
   let {
     isClosable = true,
-    isOpen = false,
+    isOpen = $bindable(false),
     tabs = [],
     activeTabID = '',
     title,

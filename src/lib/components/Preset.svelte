@@ -7,6 +7,7 @@
   import { diagramDisplayName } from '#lib/util/diagramNames.js';
   import { updateCode } from '#lib/util/state.svelte.js';
   import { fileState } from '#lib/util/fileState.svelte.js';
+  import { persisted } from '#lib/util/persist.svelte.js';
   import { cn } from '#lib/utils.js';
   import ShapesIcon from '~icons/material-symbols/account-tree-outline-rounded';
   import ChevronDownIcon from '~icons/material-symbols/keyboard-arrow-down-rounded';
@@ -33,9 +34,10 @@
   ];
 
   const label = (id: string) => diagramDisplayName(id, samples[id].name);
+  const isOpen = persisted<boolean>('mermaid-preset-open', true);
 </script>
 
-<Card title={m.preset_title()} icon={{ component: ShapesIcon }}>
+<Card title={m.preset_title()} icon={{ component: ShapesIcon }} bind:isOpen={isOpen.value}>
   <div class="flex h-fit max-h-52 flex-wrap gap-2 overflow-y-auto p-2">
     {#each diagramOrder as id (id)}
       {@const entry = samples[id]}
