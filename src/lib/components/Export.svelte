@@ -1,28 +1,30 @@
 <script lang="ts">
-  import Card from '#lib/components/Card/Card.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
-  import ExternalLinkWrapper from '#lib/components/ExternalLinkWrapper.svelte';
-  import { Button } from '#lib/components/ui/button/index.js';
+  import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
+  import * as Popover from '#lib/components/ui/popover/index.js';
   import { Separator } from '#lib/components/ui/separator/index.js';
   import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-  import { onMount } from 'svelte';
-  import { getDomain } from '#lib/util/util.js';
-  import { fileState } from '#lib/util/fileState.svelte.js';
-  import { customDownloadDir } from '#lib/util/downloadDir.svelte.js';
-  import { openFolderDialog, writeBinaryFile, confirmDialog } from '#lib/util/fileSystem.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { toast } from 'svelte-sonner';
+  import { customDownloadDir } from '#lib/util/downloadDir.svelte.js';
+  import { fileState } from '#lib/util/fileState.svelte.js';
+  import { confirmDialog, openFolderDialog, writeBinaryFile } from '#lib/util/fileSystem.js';
   import { getRenderedSvg } from '#lib/util/state.svelte.js';
+  import { cn } from '#lib/utils.js';
   import { toBase64, toUint8Array } from 'js-base64';
+  import { onMount } from 'svelte';
+  import { toast } from 'svelte-sonner';
+  import { slide } from 'svelte/transition';
   import DownloadIcon from '~icons/material-symbols/download';
-  import ExportIcon from '~icons/material-symbols/output-rounded';
-  import ExternalLinkIcon from '~icons/material-symbols/open-in-new-rounded';
-  import WidthIcon from '~icons/material-symbols/width-rounded';
   import FolderIcon from '~icons/material-symbols/folder-open-outline-rounded';
+  import ChevronDownIcon from '~icons/material-symbols/keyboard-arrow-down-rounded';
+  import ExportIcon from '~icons/material-symbols/output-rounded';
   import ResetIcon from '~icons/material-symbols/restart-alt';
 
   type Exporter = (context: CanvasRenderingContext2D, image: HTMLImageElement) => () => void;
+
+  let open = $state(false);
+  let pngSizeOpen = $state(false);
 
   const getExportFileName = (extension: string) => {
     const activeTab = fileState.tabs.find((t) => t.id === fileState.activeTabId);
@@ -106,6 +108,9 @@
     }
   };
 
+  const getClampedImageSize = () =>
+    Math.min(10000, Math.max(3, Math.round(Number(imageSize) || 1080)));
+
   const exportImage = async (event: Event, exporter: Exporter) => {
     event.stopPropagation();
     event.preventDefault();
@@ -121,14 +126,15 @@
     }
 
     const canvas = document.createElement('canvas');
+    const targetSize = getClampedImageSize();
     if (imageSizeMode === 'width') {
       const ratio = contentHeight / contentWidth;
-      canvas.width = imageSize;
-      canvas.height = imageSize * ratio;
+      canvas.width = targetSize;
+      canvas.height = targetSize * ratio;
     } else if (imageSizeMode === 'height') {
       const ratio = contentWidth / contentHeight;
-      canvas.width = imageSize * ratio;
-      canvas.height = imageSize;
+      canvas.width = targetSize * ratio;
+      canvas.height = targetSize;
     } else {
       const multiplier = 2;
       canvas.width = contentWidth * multiplier;
@@ -201,6 +207,7 @@
   };
 
   const onDownloadPNG = async (event: Event) => {
+    open = false;
     try {
       await exportImage(event, downloadImage);
     } catch (error) {
@@ -210,6 +217,7 @@
   };
 
   const onDownloadSVG = async () => {
+    open = false;
     try {
       const base64 = getBase64SVG();
       await saveExport(getExportFileName('svg'), toUint8Array(base64));
@@ -229,14 +237,13 @@
   };
 
   let imageSizeMode: 'auto' | 'width' | 'height' = $state('auto');
-
-  $effect(() => {
-    if (!imageSizeMode) {
-      imageSizeMode = 'auto';
-    }
-  });
-
   let imageSize = $state(1080);
+
+  const pngSizeSummary = $derived.by(() => {
+    if (imageSizeMode === 'width') return `${m.export_size_width()} ${getClampedImageSize()}px`;
+    if (imageSizeMode === 'height') return `${m.export_size_height()} ${getClampedImageSize()}px`;
+    return m.export_size_auto();
+  });
 
   // Resolve the real system download folder once, so the picker shows an actual
   // path by default instead of a generic placeholder. When a custom directory
@@ -255,71 +262,126 @@
   const activeDownloadDir = $derived(customDownloadDir.value ?? defaultDownloadDir);
 </script>
 
-{#snippet dualActionButton(text: string, download: (event: Event) => unknown, url?: string)}
-  <div class="flex flex-grow gap-0.5">
-    <Button
-      class={['flex-grow', url && 'rounded-r-none']}
-      onclick={download}
-      data-testid="download-{text}">
-      <DownloadIcon />
-      {text}
-    </Button>
-    <ExternalLinkWrapper domain={getDomain(url)} isVisible={!!url}>
-      <Button class="rounded-l-none" href={url} target="_blank" rel="noreferrer noopener">
-        <ExternalLinkIcon />
+<Popover.Root
+  bind:open
+  onOpenChange={(v) => {
+    if (!v) pngSizeOpen = false;
+  }}>
+  <Popover.Trigger
+    class={cn(
+      buttonVariants({ variant: 'ghost', size: 'sm' }),
+      'gap-1.5 pr-1.5 pl-2.5 text-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted [&_svg]:size-4'
+    )}>
+    <ExportIcon />
+    {m.export_title()}
+    <ChevronDownIcon class={['-ml-1 transition-transform', open && 'rotate-180']} />
+  </Popover.Trigger>
+  <Popover.Content
+    align="end"
+    sideOffset={8}
+    class="flex w-72 flex-col gap-1.5 rounded-xl p-2 shadow-lg">
+    <div class="grid grid-cols-2 gap-1.5">
+      <Button
+        size="sm"
+        class="w-full gap-1.5 [&_svg]:size-4"
+        onclick={onDownloadPNG}
+        data-testid="download-PNG">
+        <DownloadIcon />
+        PNG
       </Button>
-    </ExternalLinkWrapper>
-  </div>
-{/snippet}
-
-<Card title={m.export_title()} isStackable icon={{ component: ExportIcon }}>
-  <div class="flex min-w-fit flex-col gap-2 p-2">
-    <div class="flex w-full items-center gap-2 whitespace-nowrap">
-      {m.export_png_size()}
-      <ToggleGroup.Root type="single" variant="outline" bind:value={imageSizeMode}>
-        <ToggleGroup.Item value="auto">{m.export_size_auto()}</ToggleGroup.Item>
-        <ToggleGroup.Item value="width">{m.export_size_width()}</ToggleGroup.Item>
-        <ToggleGroup.Item value="height">{m.export_size_height()}</ToggleGroup.Item>
-      </ToggleGroup.Root>
-      {#if imageSizeMode !== 'auto'}
-        <WidthIcon
-          class={['size-6 shrink-0 transition-all', imageSizeMode === 'width' && 'rotate-90']} />
-      {/if}
-      <Input
-        type="number"
-        min="3"
-        max="10000"
-        disabled={imageSizeMode === 'auto'}
-        bind:value={imageSize} />
+      <Button
+        size="sm"
+        class="w-full gap-1.5 [&_svg]:size-4"
+        onclick={onDownloadSVG}
+        data-testid="download-SVG">
+        <DownloadIcon />
+        SVG
+      </Button>
     </div>
-    <div class="flex w-full items-center gap-2 whitespace-nowrap">
-      <span class="shrink-0">{m.export_save_to()}</span>
+
+    {#if isClipboardAvailable()}
+      <CopyButton
+        size="sm"
+        class="w-full gap-1.5 [&_svg]:size-4"
+        onclick={onCopyClipboard}
+        label={m.export_copy_image()} />
+    {/if}
+
+    <Separator class="my-0.5" />
+
+    <button
+      type="button"
+      class="flex h-8 w-full items-center justify-between rounded-lg px-2 text-xs transition-colors hover:bg-muted"
+      aria-expanded={pngSizeOpen}
+      onclick={() => (pngSizeOpen = !pngSizeOpen)}>
+      <span class="text-muted-foreground">{m.export_png_size()}</span>
+      <span class="flex items-center gap-0.5 font-medium">
+        {pngSizeSummary}
+        <ChevronDownIcon
+          class={[
+            'size-4 text-muted-foreground transition-transform',
+            !pngSizeOpen && '-rotate-90'
+          ]} />
+      </span>
+    </button>
+
+    {#if pngSizeOpen}
+      <div class="flex flex-col gap-2 pb-1" transition:slide={{ duration: 150 }}>
+        <ToggleGroup.Root
+          type="single"
+          variant="outline"
+          size="sm"
+          class="grid w-full grid-cols-3"
+          bind:value={
+            () => imageSizeMode,
+            (v) => {
+              if (v) imageSizeMode = v as 'auto' | 'width' | 'height';
+            }
+          }>
+          <ToggleGroup.Item value="auto" class="text-xs">{m.export_size_auto()}</ToggleGroup.Item>
+          <ToggleGroup.Item value="width" class="text-xs">{m.export_size_width()}</ToggleGroup.Item>
+          <ToggleGroup.Item value="height" class="text-xs">
+            {m.export_size_height()}
+          </ToggleGroup.Item>
+        </ToggleGroup.Root>
+        {#if imageSizeMode !== 'auto'}
+          <div class="relative flex items-center">
+            <Input
+              type="number"
+              min="3"
+              max="10000"
+              class="h-8 [appearance:textfield] pr-8 text-xs shadow-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              bind:value={imageSize} />
+            <span
+              class="pointer-events-none absolute right-2.5 text-xs text-muted-foreground select-none">
+              px
+            </span>
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="flex items-center gap-2 pl-2">
+      <span class="shrink-0 text-xs text-muted-foreground">{m.export_save_to()}</span>
       <Button
         variant="outline"
-        class="h-9 min-w-0 flex-grow justify-start gap-1 bg-transparent px-2 font-normal shadow-none hover:bg-primary/80 hover:text-primary-foreground [&_svg]:size-4"
+        size="sm"
+        class="h-8 min-w-0 flex-1 justify-start gap-1.5 bg-transparent px-2 text-xs font-normal shadow-none hover:bg-muted hover:text-foreground [&_svg]:size-4"
         title={activeDownloadDir || m.export_choose_folder()}
         onclick={chooseDownloadDir}>
-        <FolderIcon />
-        <span class="min-w-0 flex-grow truncate">{activeDownloadDir}</span>
+        <FolderIcon class="text-muted-foreground" />
+        <span class="min-w-0 flex-1 truncate text-left">{activeDownloadDir}</span>
       </Button>
       {#if customDownloadDir.value}
         <Button
           variant="outline"
           size="icon"
-          class="size-9 shrink-0 bg-transparent shadow-none hover:bg-primary/80 hover:text-primary-foreground"
+          class="size-8 shrink-0 bg-transparent shadow-none hover:bg-muted hover:text-foreground [&_svg]:size-4"
           title={m.export_reset_folder()}
           onclick={resetDownloadDir}>
-          <ResetIcon />
+          <ResetIcon class="text-muted-foreground" />
         </Button>
       {/if}
     </div>
-    <div class="flex gap-2">
-      {@render dualActionButton('PNG', onDownloadPNG)}
-      {@render dualActionButton('SVG', onDownloadSVG)}
-    </div>
-    <Separator />
-    {#if isClipboardAvailable()}
-      <CopyButton onclick={onCopyClipboard} label={m.export_copy_image()} />
-    {/if}
-  </div>
-</Card>
+  </Popover.Content>
+</Popover.Root>

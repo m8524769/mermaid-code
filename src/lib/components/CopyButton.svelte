@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from '#lib/components/ui/button/index.js';
+  import { Button, type ButtonSize } from '#lib/components/ui/button/index.js';
   import { notify } from '#lib/util/notify.js';
   import { m } from '#lib/paraglide/messages.js';
   import { scale } from 'svelte/transition';
@@ -8,13 +8,22 @@
 
   let {
     onclick,
-    label = m.copy()
-  }: { onclick: (event?: Event) => Promise<unknown>; label?: string } = $props();
+    label = m.copy(),
+    size = 'default',
+    class: className = ''
+  }: {
+    onclick: (event?: Event) => Promise<unknown>;
+    label?: string;
+    size?: ButtonSize;
+    class?: string;
+  } = $props();
 
   let showCheckIcon = $state(false);
 </script>
 
 <Button
+  {size}
+  class={className}
   onclick={async (event) => {
     try {
       showCheckIcon = true;

@@ -15,7 +15,6 @@
   import TabBar from '#lib/components/TabBar.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Resizable from '#lib/components/ui/resizable/index.js';
-  import { Toggle } from '#lib/components/ui/toggle/index.js';
   import VersionSecurityToolbar from '#lib/components/VersionSecurityToolbar.svelte';
   import View from '#lib/components/View.svelte';
   import type { EditorMode, Tab } from '#lib/types.js';
@@ -56,6 +55,7 @@
   let platform = $state<'windows' | 'macos' | 'linux' | ''>('');
   const isWindows = $derived(platform === 'windows');
   const isMac = $derived(platform === 'macos');
+  const isLinux = $derived(platform === 'linux');
   let _unlistens: (() => void)[] = [];
 
   onMount(async () => {
@@ -327,26 +327,39 @@
   {/if}
 
   <Navbar>
-    <div class="relative inline-flex items-center" bind:this={sidebarToggleEl}>
-      <Toggle
-        bind:pressed={isSidebarOpen}
-        size="sm"
-        title={m.file_explorer()}
-        aria-label={m.file_explorer()}>
-        <FolderIcon />
-      </Toggle>
-      {#if showSidebarHint}
-        <div
-          class="fixed z-50 translate-x-1/2 rounded-md bg-primary px-3 py-1.5 text-xs whitespace-nowrap text-primary-foreground shadow-md transition-opacity duration-500"
-          style="top:{hintTop}px;right:{hintRight}px"
-          in:fade={{ duration: 500 }}
-          out:fade={{ duration: 300 }}>
-          {m.open_file_explorer()}
-          <div class="absolute -top-1 right-1/2 h-2 w-2 translate-x-1/2 rotate-45 bg-primary"></div>
+    {#snippet fileActions()}
+      {#if isLinux}
+        <div class="relative inline-flex items-center" bind:this={sidebarToggleEl}>
+          <button
+            type="button"
+            class={[
+              'flex size-8 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none',
+              isSidebarOpen && 'bg-muted'
+            ]}
+            aria-pressed={isSidebarOpen}
+            title={m.file_explorer()}
+            aria-label={m.file_explorer()}
+            onclick={() => (isSidebarOpen = !isSidebarOpen)}>
+            <FolderIcon class="size-[18px]" />
+          </button>
+          {#if showSidebarHint}
+            <div
+              class="fixed z-50 translate-x-1/2 rounded-md bg-primary px-3 py-1.5 text-xs whitespace-nowrap text-primary-foreground shadow-md transition-opacity duration-500"
+              style="top:{hintTop}px;right:{hintRight}px"
+              in:fade={{ duration: 500 }}
+              out:fade={{ duration: 300 }}>
+              {m.open_file_explorer()}
+              <div class="absolute -top-1 right-1/2 h-2 w-2 translate-x-1/2 rotate-45 bg-primary">
+              </div>
+            </div>
+          {/if}
         </div>
       {/if}
+    {/snippet}
+    <div class="flex items-center gap-0.5">
+      <Share />
+      <Export />
     </div>
-    <Share />
     <Button
       size="sm"
       variant="gradient"
@@ -398,9 +411,8 @@
                 <Editor bind:this={editorComponent} />
               </Card>
 
-              <div class="group mt-4 flex flex-wrap justify-between gap-4 sm:mt-6 sm:gap-6">
+              <div class="mt-4 sm:mt-6">
                 <Preset />
-                <Export />
               </div>
             </div>
           </div>

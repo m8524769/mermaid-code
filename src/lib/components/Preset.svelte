@@ -35,7 +35,7 @@
   const label = (id: string) => diagramDisplayName(id, samples[id].name);
 </script>
 
-<Card title={m.preset_title()} isStackable icon={{ component: ShapesIcon }}>
+<Card title={m.preset_title()} icon={{ component: ShapesIcon }}>
   <div class="flex h-fit max-h-52 flex-wrap gap-2 overflow-y-auto p-2">
     {#each diagramOrder as id (id)}
       {@const entry = samples[id]}
