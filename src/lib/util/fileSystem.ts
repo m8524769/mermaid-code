@@ -135,3 +135,13 @@ export const confirmDialog = async (message: string): Promise<boolean> => {
   const { confirm } = await import('@tauri-apps/plugin-dialog');
   return confirm(message);
 };
+
+export const fileExists = async (path: string): Promise<boolean> => {
+  const { exists } = await import('@tauri-apps/plugin-fs');
+  return exists(path);
+};
+
+export const revealInFileManager = async (path: string): Promise<void> => {
+  const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
+  await revealItemInDir(path);
+};

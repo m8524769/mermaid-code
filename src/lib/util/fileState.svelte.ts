@@ -5,6 +5,7 @@ import {
   createDir as fsCreateDir,
   createFile as fsCreateFile,
   deleteNode as fsDeleteNode,
+  fileExists,
   openFolderDialog,
   readDir,
   readTextFile,
@@ -23,7 +24,7 @@ import debounce from 'lodash-es/debounce';
 const joinPath = (...parts: string[]): string => {
   const sep = parts[0]?.includes('\\') ? '\\' : '/';
   return parts
-    .map((p, i) => (i > 0 ? p.replace(/^[/\\]+/, '') : p))
+    .map((p, i) => (i === 0 ? p.replace(/[/\\]+$/, '') : p.replace(/^[/\\]+/, '')))
     .join(sep)
     .replace(/[/\\]+$/, '');
 };
@@ -33,9 +34,12 @@ const pathBasename = (p: string): string => {
 };
 
 const pathDirname = (p: string): string => {
+  const sep = p.includes('\\') ? '\\' : '/';
   const parts = p.split(/[/\\]/);
   parts.pop();
-  return parts.join(p.includes('\\') ? '\\' : '/') || (p.includes('\\') ? '\\' : '/');
+  const dir = parts.join(sep);
+  if (/^[A-Za-z]:$/.test(dir)) return `${dir}\\`;
+  return dir || sep;
 };
 
 export interface Tab {
@@ -546,6 +550,32 @@ export const fileState = {
       }
     } catch {
       notify(m.folder_create_failed());
+    }
+  },
+
+  async duplicateFile(path: string): Promise<void> {
+    const dir = pathDirname(path);
+    const name = pathBasename(path);
+    if (!/\.(mmd|mermaid)$/i.test(name)) return;
+    const dotIndex = name.lastIndexOf('.');
+    const stem = name.slice(0, dotIndex);
+    const ext = name.slice(dotIndex);
+    try {
+      const content = await readTextFile(path);
+      let candidateName = `${stem} copy${ext}`;
+      let candidatePath = joinPath(dir, candidateName);
+      let counter = 2;
+      while (await fileExists(candidatePath)) {
+        candidateName = `${stem} copy ${counter}${ext}`;
+        candidatePath = joinPath(dir, candidateName);
+        counter += 1;
+      }
+      await writeTextFile(candidatePath, content);
+      thumbnailCache.setLastCreated(candidatePath);
+      await refreshTree();
+      await fileState.openFile(candidatePath, { recordRecent: false });
+    } catch {
+      notify(m.file_duplicate_failed({ name }));
     }
   },
 

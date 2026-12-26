@@ -5,6 +5,7 @@
   import { render } from '#lib/util/mermaid.js';
   import { thumbnailCache } from '#lib/util/thumbnailState.svelte.js';
   import { validatedState } from '#lib/util/state.svelte.js';
+  import FileContextMenu from '#lib/components/FileContextMenu.svelte';
   import EditIcon from '~icons/material-symbols/edit-outline-rounded';
   import DeleteIcon from '~icons/material-symbols/delete-outline-rounded';
   import type { MermaidConfig } from 'mermaid';
@@ -189,8 +190,8 @@
   let renamingPath = $state<string | null>(null);
   let renameValue = $state('');
 
-  const startRename = (path: string, e: Event) => {
-    e.stopPropagation();
+  const startRename = (path: string, e?: Event) => {
+    e?.stopPropagation();
     renamingPath = path;
     renameValue = basename(path);
   };
@@ -246,96 +247,94 @@
   });
 </script>
 
-<svelte:window
-  onclick={() => {
-    renamingPath = null;
-  }} />
-
 <div
   bind:this={containerEl}
   class={['grid gap-2 p-2 pt-0.5', containerWidth >= 240 ? 'grid-cols-2' : 'grid-cols-1']}>
   {#each visibleFiles as path (path)}
     {const entry = $derived(thumbnailCache.get(path))}
-    <div
-      class={[
-        'group cursor-pointer rounded border p-1 text-left hover:bg-muted/60',
-        isActive(path) && 'ring-2 ring-primary'
-      ]}
-      data-path={path}
-      bind:this={cardEls[path]}
-      role="button"
-      tabindex="0"
-      title={path}
-      onclick={() => {
-        if (staleList.has(path)) {
-          staleList.delete(path);
-          thumbnailCache.invalidate(path);
-          if (!queue.includes(path)) {
-            queue.push(path);
-            void processQueue();
+    <FileContextMenu kind="file" {path} triggerClass="min-w-0" onRename={() => startRename(path)}>
+      <div
+        class={[
+          'group h-full cursor-pointer rounded border p-1 text-left group-data-[state=open]/ctx:bg-muted/60 hover:bg-muted/60',
+          isActive(path) && 'ring-2 ring-primary'
+        ]}
+        data-path={path}
+        bind:this={cardEls[path]}
+        role="button"
+        tabindex="0"
+        title={path}
+        onclick={() => {
+          if (staleList.has(path)) {
+            staleList.delete(path);
+            thumbnailCache.invalidate(path);
+            if (!queue.includes(path)) {
+              queue.push(path);
+              void processQueue();
+            }
           }
-        }
-        fileState.openFile(path, { recordRecent: false });
-      }}
-      onkeydown={(e) => e.key === 'Enter' && fileState.openFile(path, { recordRecent: false })}>
-      <div class="aspect-video w-full overflow-hidden rounded bg-muted/30">
-        {#if entry?.svg}
-          <div class="pointer-events-none h-full w-full [&>svg]:h-full [&>svg]:w-full">
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-            {@html entry.svg}
-          </div>
-        {:else}
-          <div class="h-full w-full animate-pulse rounded bg-muted/50"></div>
-        {/if}
-      </div>
+          fileState.openFile(path, { recordRecent: false });
+        }}
+        onkeydown={(e) => e.key === 'Enter' && fileState.openFile(path, { recordRecent: false })}>
+        <div class="aspect-video w-full overflow-hidden rounded bg-muted/30">
+          {#if entry?.svg}
+            <div class="pointer-events-none h-full w-full [&>svg]:h-full [&>svg]:w-full">
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+              {@html entry.svg}
+            </div>
+          {:else}
+            <div class="h-full w-full animate-pulse rounded bg-muted/50"></div>
+          {/if}
+        </div>
 
-      <!-- Filename / rename input -->
-      <div class="mt-1 px-0.5">
-        {#if renamingPath === path}
-          <input
-            class="w-full rounded bg-background px-1 text-xs ring-1 ring-primary outline-none"
-            bind:value={renameValue}
-            onclick={(e) => e.stopPropagation()}
-            onblur={() => commitRename(path)}
-            onkeydown={(e) => {
-              if (e.key === 'Enter') commitRename(path);
-              if (e.key === 'Escape') renamingPath = null;
-              e.stopPropagation();
-            }}
-            {@attach focus} />
-        {:else}
-          <div class="flex items-center gap-0.5">
-            <p class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{basename(path)}</p>
-            {#if fileState.tabs.find((t) => t.path === path)?.isDirty}
-              <span class="mr-0.5 size-[5px] shrink-0 rounded-full bg-orange-400"></span>
-            {/if}
-            <div
-              class="w-0 shrink-0 overflow-hidden group-hover:w-auto"
+        <!-- Filename / rename input -->
+        <div class="mt-1 px-0.5">
+          {#if renamingPath === path}
+            <input
+              class="w-full rounded bg-background px-1 text-xs ring-1 ring-primary outline-none"
+              bind:value={renameValue}
               onclick={(e) => e.stopPropagation()}
-              onkeydown={(e) => e.stopPropagation()}
-              role="toolbar"
-              tabindex="-1">
-              <div class="flex items-center gap-0.5">
-                <button
-                  class="cursor-pointer rounded bg-background p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  title={m.action_rename()}
-                  onclick={(e) => startRename(path, e)}>
-                  <EditIcon class="size-3" />
-                </button>
-                <button
-                  class="cursor-pointer rounded bg-background p-0.5 text-destructive hover:bg-muted"
-                  title={m.action_delete()}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    void fileState.deleteNode(path, false);
-                  }}>
-                  <DeleteIcon class="size-3" />
-                </button>
+              oncontextmenu={(e) => e.stopPropagation()}
+              onblur={() => commitRename(path)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') commitRename(path);
+                if (e.key === 'Escape') renamingPath = null;
+                e.stopPropagation();
+              }}
+              {@attach focus} />
+          {:else}
+            <div class="flex items-center gap-0.5">
+              <p class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{basename(path)}</p>
+              {#if fileState.tabs.find((t) => t.path === path)?.isDirty}
+                <span class="mr-0.5 size-[5px] shrink-0 rounded-full bg-orange-400"></span>
+              {/if}
+              <div
+                class="w-0 shrink-0 overflow-hidden group-hover:w-auto"
+                onclick={(e) => e.stopPropagation()}
+                onkeydown={(e) => e.stopPropagation()}
+                role="toolbar"
+                tabindex="-1">
+                <div class="flex items-center gap-0.5">
+                  <button
+                    class="cursor-pointer rounded bg-background p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    title={m.action_rename()}
+                    onclick={(e) => startRename(path, e)}>
+                    <EditIcon class="size-3" />
+                  </button>
+                  <button
+                    class="cursor-pointer rounded bg-background p-0.5 text-destructive hover:bg-muted"
+                    title={m.action_delete()}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      void fileState.deleteNode(path, false);
+                    }}>
+                    <DeleteIcon class="size-3" />
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        {/if}
+          {/if}
+        </div>
       </div>
-    </div>
+    </FileContextMenu>
   {/each}
 </div>

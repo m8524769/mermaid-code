@@ -238,13 +238,29 @@
     onRevealAst(astId);
   };
 
+  const handlePointerDown = () => {
+    // svg-pan-zoom calls preventDefault() on mousedown, which suppresses the
+    // browser's default blur of focused inputs (e.g. sidebar inline rename).
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      view &&
+      !view.contains(active)
+    ) {
+      active.blur();
+    }
+  };
+
   onMount(() => {
     setupPanZoomObserver();
     const containerEl = container;
     containerEl?.addEventListener('dblclick', handleDoubleClick);
+    containerEl?.addEventListener('pointerdown', handlePointerDown, { capture: true });
     return () => {
       unmounted = true;
       containerEl?.removeEventListener('dblclick', handleDoubleClick);
+      containerEl?.removeEventListener('pointerdown', handlePointerDown, { capture: true });
       panZoomState.onPanZoomChange = undefined;
       setRenderedSvg(null);
     };
