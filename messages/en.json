@@ -70,8 +70,6 @@
   "share_title": "Shareable links",
   "share_privacy_note": "The diagram is encoded in the link — nothing is uploaded to a server.",
   "share_kroki_note": "Rendered by kroki.io — the diagram is sent to that service.",
-  "share_markdown_title": "Markdown embed",
-  "share_markdown_note": "The embedded image is rendered by mermaid.ink — the diagram is sent to that service.",
   "error_syntax": "Syntax error",
   "copy_error_message": "Copy error message",
   "toggle_vim": "Toggle Vim mode",

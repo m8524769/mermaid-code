@@ -124,18 +124,14 @@ export const validatedState = {
 const urlsCurrent = $derived.by(() => {
   const state = $state.snapshot(input) as State;
   const { code } = state;
-  const { domain, krokiRendererUrl, rendererUrl } = env;
+  const { domain, krokiRendererUrl } = env;
   const origin = domain ? `https://${domain}` : window.location.origin;
   // Read only by the Share dialog, so this pako serialization runs lazily —
   // when the dialog is open, not on every keystroke.
   const serialized = serializeState(state);
-  const png = rendererUrl ? `${rendererUrl}/img/${serialized}?type=png` : '';
   return {
     kroki: krokiRendererUrl ? `${krokiRendererUrl}/mermaid/svg/${pakoSerde.serialize(code)}` : '',
-    mdCode: png ? `[![](${png})](${origin}${resolve('/edit')}#${serialized})` : '',
-    edit: `${origin}${resolve('/edit')}#${serialized}`,
-    png,
-    svg: rendererUrl ? `${rendererUrl}/svg/${serialized}` : ''
+    edit: `${origin}${resolve('/edit')}#${serialized}`
   };
 });
 
