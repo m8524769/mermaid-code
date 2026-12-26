@@ -117,7 +117,7 @@
   onOpenChangeComplete={(isOpen) => {
     if (!isOpen) triggerPendingRename();
   }}>
-  <ContextMenu.Trigger class={cn('group/ctx', triggerClass)}>
+  <ContextMenu.Trigger class={cn('group/ctx outline-none', triggerClass)}>
     {#snippet child({ props })}
       <div
         {...props}
