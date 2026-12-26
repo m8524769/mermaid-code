@@ -197,8 +197,9 @@
   };
 
   const commitRename = async (path: string) => {
-    let newName = renameValue.trim();
+    if (renamingPath !== path) return;
     renamingPath = null;
+    let newName = renameValue.trim();
     if (!newName) return;
     const name = basename(path);
     const origExt = name.includes('.') ? name.slice(name.lastIndexOf('.')) : '';
@@ -296,7 +297,7 @@
               oncontextmenu={(e) => e.stopPropagation()}
               onblur={() => commitRename(path)}
               onkeydown={(e) => {
-                if (e.key === 'Enter') commitRename(path);
+                if (e.key === 'Enter' && !e.isComposing) commitRename(path);
                 if (e.key === 'Escape') renamingPath = null;
                 e.stopPropagation();
               }}

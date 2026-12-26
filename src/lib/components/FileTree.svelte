@@ -39,8 +39,9 @@
   };
 
   const commitRename = async (node: FileTreeNode) => {
-    let newName = renameValue.trim();
+    if (renamingPath !== node.path) return;
     renamingPath = null;
+    let newName = renameValue.trim();
     if (!newName) return;
     if (!node.isDir) {
       const origExt = node.name.includes('.') ? node.name.slice(node.name.lastIndexOf('.')) : '';
@@ -118,7 +119,7 @@
           oncontextmenu={(e) => e.stopPropagation()}
           onblur={() => commitRename(node)}
           onkeydown={(e) => {
-            if (e.key === 'Enter') commitRename(node);
+            if (e.key === 'Enter' && !e.isComposing) commitRename(node);
             if (e.key === 'Escape') renamingPath = null;
             e.stopPropagation();
           }}
