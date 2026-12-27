@@ -77,9 +77,9 @@
       <div class="cl-hero-top">
         <div>
           <div class="hero-spec-line" style="margin-bottom:10px">
-            <span style="color:var(--coral)">LATEST · v0.11.1</span>
+            <span style="color:var(--coral)">LATEST · v0.11.2</span>
             <span class="hero-spec-sep">·</span>
-            <span>69 RELEASES</span>
+            <span>70 RELEASES</span>
           </div>
           <h1>Changelog</h1>
           <p>All notable changes to Mermaid Code are documented here.</p>
@@ -92,6 +92,32 @@
       </div>
 
       <div class="timeline">
+<article class="release-node" id="v0.11.2">
+  <div class="draft-frame">
+    <div class="draft-frame-inner release-card">
+      <div class="release-header">
+        <a class="release-ver" href="#v0.11.2">v0.11.2</a>
+        <time class="release-date" datetime="2026-12-27">2026-12-27</time>
+      </div>
+      <h3 class="cat-added">Added</h3>
+<ul>
+<li><strong>Right-click menu in the file sidebar</strong>: right-click files, folders, or blank space (in both tree and thumbnail grid views) to create new files or folders, rename, duplicate diagrams, copy full or relative paths, reveal in Finder or File Explorer, or delete.</li>
+</ul>
+<h3 class="cat-changed">Changed</h3>
+<ul>
+<li><strong>Export menu moved to the top bar</strong>: <strong>Export</strong> (<code>PNG</code>, <code>SVG</code>, <code>Copy Image</code>, PNG size, and save folder) now lives in the top-right bar next to <strong>Share</strong>, so you can export even when the code editor is hidden.</li>
+<li><strong>Full-canvas presentation mode</strong>: presentation mode now hides the top bar and collapses the file sidebar automatically, while adding a floating sidebar button in the top-left corner so you can still switch diagrams without exiting fullscreen.</li>
+<li><strong>Cleaner top bar and main menu</strong>: refreshed the top bar and main menu styling, gave long filenames more room, and removed the duplicate sidebar button on Windows and macOS (use the top-left title bar toggle instead).</li>
+</ul>
+<h3 class="cat-fixed">Fixed</h3>
+<ul>
+<li><strong>Exporting diagrams with non-breaking spaces</strong>: diagrams containing non-breaking spaces (<code>&amp;nbsp;</code>) now export cleanly to SVG and PNG instead of failing or producing broken files.</li>
+<li><strong>More reliable file renaming</strong>: fixed inline renaming in the file sidebar reporting a false rename failure on Enter, committing instead of cancelling on Escape, or confirming early when pressing Enter with an input method (such as Chinese or Japanese).</li>
+</ul>
+
+    </div>
+  </div>
+</article>
 <article class="release-node" id="v0.11.1">
   <div class="draft-frame">
     <div class="draft-frame-inner release-card">

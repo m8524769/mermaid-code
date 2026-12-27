@@ -2,6 +2,23 @@
 
 All notable changes to Mermaid Code are documented here.
 
+## [v0.11.2] - 2026-12-27
+
+### Added
+
+- **Right-click menu in the file sidebar**: right-click files, folders, or blank space (in both tree and thumbnail grid views) to create new files or folders, rename, duplicate diagrams, copy full or relative paths, reveal in Finder or File Explorer, or delete.
+
+### Changed
+
+- **Export menu moved to the top bar**: **Export** (`PNG`, `SVG`, `Copy Image`, PNG size, and save folder) now lives in the top-right bar next to **Share**, so you can export even when the code editor is hidden.
+- **Full-canvas presentation mode**: presentation mode now hides the top bar and collapses the file sidebar automatically, while adding a floating sidebar button in the top-left corner so you can still switch diagrams without exiting fullscreen.
+- **Cleaner top bar and main menu**: refreshed the top bar and main menu styling, gave long filenames more room, and removed the duplicate sidebar button on Windows and macOS (use the top-left title bar toggle instead).
+
+### Fixed
+
+- **Exporting diagrams with non-breaking spaces**: diagrams containing non-breaking spaces (`&nbsp;`) now export cleanly to SVG and PNG instead of failing or producing broken files.
+- **More reliable file renaming**: fixed inline renaming in the file sidebar reporting a false rename failure on Enter, committing instead of cancelling on Escape, or confirming early when pressing Enter with an input method (such as Chinese or Japanese).
+
 ## [v0.11.1] - 2026-12-20
 
 ### Added
