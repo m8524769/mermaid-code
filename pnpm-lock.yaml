@@ -192,8 +192,8 @@ importers:
   .:
     dependencies:
       '@fontsource-variable/recursive':
-        specifier: ^6.0.0
-        version: 6.0.0
+        specifier: ^6.0.1
+        version: 6.0.1
       '@mermaid-js/examples':
         specifier: ^13.0.0
         version: 13.0.0
@@ -569,8 +569,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/recursive@6.0.0':
-    resolution: {integrity: sha512-MAIXjF+HhWcbxypvrZz1sZgvYoqXXZCvwqFIkXEuT/VxiSmk9VICUDWxy1fOFNmAWW1u4a7Ejrkhjr3GE/mQ4Q==}
+  '@fontsource-variable/recursive@6.0.1':
+    resolution: {integrity: sha512-wNekN3Rh9BmNRX0xURelu7fGcdSGJp9wY84+8a/xm8abck0TBDYFt7UMGaaparKyg5VWnfNCz/rGFKHxF/h7TA==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -3204,7 +3204,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/recursive@6.0.0': {}
+  '@fontsource-variable/recursive@6.0.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

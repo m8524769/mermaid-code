@@ -75,7 +75,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@fontsource-variable/recursive": "^6.0.0",
+    "@fontsource-variable/recursive": "^6.0.1",
     "@mermaid-js/examples": "^13.0.0",
     "@mermaid-js/language-service": "^13.0.0",
     "@mermaid-js/language-service-monaco": "^13.0.0",
