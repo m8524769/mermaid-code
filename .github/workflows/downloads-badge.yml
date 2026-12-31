@@ -226,7 +226,40 @@ jobs:
           # The README on this branch embeds these. Each render is non-fatal: a
           # transient npm/network failure must not block the data/badge commit,
           # so on failure we warn and keep the previously committed SVG.
-          #
+          render_svg() {
+            local out="$1" label="$2"
+            local tmp="${out}.tmp" err="${out}.err"
+            local ok=1
+
+            if ! npx -y -p vega-lite@6 -p vega@6 vl2svg > "$tmp" 2> "$err"; then
+              ok=0
+            fi
+            if [ -s "$err" ]; then
+              cat "$err" >&2
+            fi
+            # vl2svg can exit 0 with an empty SVG after Vega runtime errors.
+            if [ "$ok" -eq 1 ] && grep -Eq '(^ERROR |Multiple copies loaded)' "$err"; then
+              ok=0
+            fi
+            if [ "$ok" -eq 1 ] && {
+              [ ! -s "$tmp" ] \
+                || ! grep -q '<svg ' "$tmp" \
+                || ! grep -q '</svg>' "$tmp" \
+                || ! grep -q 'Mermaid Code' "$tmp"
+            }; then
+              ok=0
+            fi
+
+            rm -f "$err"
+            if [ "$ok" -eq 1 ]; then
+              mv "$tmp" "$out"
+              echo "Rendered $out ($(wc -c < "$out") bytes)"
+            else
+              echo "::warning::${label} render failed — keeping previous ${out}"
+              rm -f "$tmp"
+            fi
+          }
+
           # (1) downloads-chart.svg — stacked bars per UTC day split by platform;
           # an "Other" bucket carries any count not attributed to a platform (e.g.
           # days recorded before byPlatform existed), so each bar's height equals
@@ -272,10 +305,7 @@ jobs:
             },
             config:{view:{stroke:null}, scale:{bandPaddingInner:0.35}}
           }')
-          echo "$spec" | npx -y -p vega-lite@6.4.3 -p vega@6.4.0 vl2svg > downloads-chart.svg.tmp \
-            && mv downloads-chart.svg.tmp downloads-chart.svg \
-            && echo "Rendered downloads-chart.svg ($(wc -c < downloads-chart.svg) bytes)" \
-            || { echo "::warning::chart render failed — keeping previous downloads-chart.svg"; rm -f downloads-chart.svg.tmp; }
+          printf '%s\n' "$spec" | render_svg downloads-chart.svg "chart"
 
           # (2) downloads-country.svg — all-time downloads per client country.
           # Aggregate byCountry across every day, keep the top 12 and roll the long
@@ -317,10 +347,7 @@ jobs:
             ],
             config:{view:{stroke:null}}
           }')
-          echo "$cspec" | npx -y -p vega-lite@6.4.3 -p vega@6.4.0 vl2svg > downloads-country.svg.tmp \
-            && mv downloads-country.svg.tmp downloads-country.svg \
-            && echo "Rendered downloads-country.svg ($(wc -c < downloads-country.svg) bytes)" \
-            || { echo "::warning::country chart render failed — keeping previous downloads-country.svg"; rm -f downloads-country.svg.tmp; }
+          printf '%s\n' "$cspec" | render_svg downloads-country.svg "country chart"
 
           # (3) downloads-share.svg — all-time platform share as a donut. Sum
           # byPlatform across every day plus the same "Other" residual as chart
@@ -361,10 +388,7 @@ jobs:
             ],
             config:{view:{stroke:null}}
           }')
-          echo "$sspec" | npx -y -p vega-lite@6.4.3 -p vega@6.4.0 vl2svg > downloads-share.svg.tmp \
-            && mv downloads-share.svg.tmp downloads-share.svg \
-            && echo "Rendered downloads-share.svg ($(wc -c < downloads-share.svg) bytes)" \
-            || { echo "::warning::share chart render failed — keeping previous downloads-share.svg"; rm -f downloads-share.svg.tmp; }
+          printf '%s\n' "$sspec" | render_svg downloads-share.svg "share chart"
 
       - name: Commit and push if changed
         run: |
