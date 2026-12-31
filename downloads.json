@@ -1,7 +1,7 @@
 {
   "total": 1072,
-  "totalUpdateChecks": 6039,
-  "updatedAt": "2026-12-31T10:57:57Z",
+  "totalUpdateChecks": 6061,
+  "updatedAt": "2026-12-31T11:23:29Z",
   "days": [
     {
       "date": "2026-09-12",
@@ -1611,7 +1611,7 @@
     {
       "date": "2026-12-31",
       "count": 0,
-      "updateChecks": 34,
+      "updateChecks": 56,
       "byPlatform": {},
       "byCountry": {}
     }
