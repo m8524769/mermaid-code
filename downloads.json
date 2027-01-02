@@ -1,7 +1,7 @@
 {
-  "total": 1078,
-  "totalUpdateChecks": 6065,
-  "updatedAt": "2027-01-01T11:07:08Z",
+  "total": 1083,
+  "totalUpdateChecks": 6070,
+  "updatedAt": "2027-01-02T10:25:45Z",
   "days": [
     {
       "date": "2026-09-12",
@@ -1625,8 +1625,23 @@
     },
     {
       "date": "2027-01-01",
+      "count": 5,
+      "updateChecks": 6,
+      "byPlatform": {
+        "macOS": 4,
+        "Linux": 1
+      },
+      "byCountry": {
+        "HK": 1,
+        "DK": 2,
+        "JP": 1,
+        "SG": 1
+      }
+    },
+    {
+      "date": "2027-01-02",
       "count": 0,
-      "updateChecks": 1,
+      "updateChecks": 0,
       "byPlatform": {},
       "byCountry": {}
     }
